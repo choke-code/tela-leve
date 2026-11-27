@@ -1,0 +1,213 @@
+package com.screentime.core.common
+
+import android.app.AppOpsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+// Context Extensions
+fun Context.isUsageStatsPermissionGranted(): Boolean {
+    val appOps = getSystemService(AppOpsManager::class.java)
+    val mode = appOps.checkOpNoThrow(
+        AppOpsManager.OPSTR_GET_USAGE_STATS,
+        Process.myUid(),
+        packageName
+    )
+    return mode == AppOpsManager.MODE_ALLOWED
+}
+
+fun Context.openUsageAccessSettings() {
+    val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    startActivity(intent)
+}
+
+fun Context.canDrawOverlays(): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        return Settings.canDrawOverlays(this)
+    }
+    return true // Pre-M não precisa de permissão
+}
+
+fun Context.openOverlaySettings() {
+    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    startActivity(intent)
+}
+
+fun Context.isBatteryOptimizationIgnored(): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+    return true
+}
+
+fun Context.openBatteryOptimizationSettings() {
+    val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    startActivity(intent)
+}
+
+fun Context.openSamsungNeverSleepingSettings() {
+    val intent = Intent().apply {
+        action = Constants.SAMSUNG_NEVER_SLEEPING_ACTION
+        setPackage(Constants.SAMSUNG_NEVER_SLEEPING_PACKAGE)
+        putExtra("activity_type", Constants.SAMSUNG_NEVER_SLEEPING_TYPE)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (intent.resolveActivity(packageManager) != null) {
+        startActivity(intent)
+    } else {
+        openBatteryOptimizationSettings() // fallback
+    }
+}
+
+fun Context.getAppLabel(packageName: String): String {
+    return try {
+        packageManager.getApplicationLabel(
+            packageManager.getApplicationInfo(packageName, 0)
+        ).toString()
+    } catch (e: PackageManager.NameNotFoundException) {
+        packageName
+    }
+}
+
+fun Context.getAppIcon(packageName: String): android.graphics.drawable.Drawable? {
+    return try {
+        packageManager.getApplicationIcon(packageName)
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    }
+}
+
+fun Context.isSystemApp(packageName: String): Boolean {
+    return try {
+        val info = packageManager.getApplicationInfo(packageName, 0)
+        (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
+        (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
+    }
+}
+
+// Time formatting
+fun Long.formatDuration(): String {
+    if (this <= 0) return "0 min"
+    val hours = TimeUnit.MILLISECONDS.toHours(this)
+    val minutes = TimeUnit.MILLISECONDS.toMinutes(this) % 60
+    return when {
+        hours > 0 && minutes > 0 -> "${hours}h ${minutes}min"
+        hours > 0 -> "${hours}h"
+        else -> "${minutes}min"
+    }
+}
+
+fun Long.formatDurationShort(): String {
+    if (this <= 0) return "0m"
+    val hours = TimeUnit.MILLISECONDS.toHours(this)
+    val minutes = TimeUnit.MILLISECONDS.toMinutes(this) % 60
+    return when {
+        hours > 0 -> "${hours}h${if (minutes > 0) " ${minutes}m" else ""}"
+        else -> "${minutes}m"
+    }
+}
+
+fun Long.formatTimeOfDay(): String {
+    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(this)
+}
+
+fun Long.formatDate(): String {
+    return SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(this)
+}
+
+fun Long.formatDateTime(): String {
+    return SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(this)
+}
+
+// Calendar helpers
+fun Calendar.startOfDay(): Calendar {
+    return apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+}
+
+fun Calendar.endOfDay(): Calendar {
+    return apply {
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }
+}
+
+fun getTodayStartMillis(): Long {
+    return Calendar.getInstance().apply { startOfDay() }.timeInMillis
+}
+
+fun getTodayEndMillis(): Long {
+    return Calendar.getInstance().apply { endOfDay() }.timeInMillis
+}
+
+fun getWeekStartMillis(): Long {
+    return Calendar.getInstance().apply {
+        setFirstDayOfWeek(Calendar.SUNDAY)
+        set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+        startOfDay()
+    }.timeInMillis
+}
+
+fun getMonthStartMillis(): Long {
+    return Calendar.getInstance().apply {
+        set(Calendar.DAY_OF_MONTH, 1)
+        startOfDay()
+    }.timeInMillis
+}
+
+fun getCurrentDayOfWeek(): Int {
+    val cal = Calendar.getInstance()
+    return when (cal.get(Calendar.DAY_OF_WEEK)) {
+        Calendar.SUNDAY -> Constants.DAY_SUNDAY
+        Calendar.MONDAY -> Constants.DAY_MONDAY
+        Calendar.TUESDAY -> Constants.DAY_TUESDAY
+        Calendar.WEDNESDAY -> Constants.DAY_WEDNESDAY
+        Calendar.THURSDAY -> Constants.DAY_THURSDAY
+        Calendar.FRIDAY -> Constants.DAY_FRIDAY
+        Calendar.SATURDAY -> Constants.DAY_SATURDAY
+        else -> Constants.DAY_MONDAY
+    }
+}
+
+// Coroutine helpers
+fun CoroutineScope.launchIO(block: suspend CoroutineScope.() -> Unit) {
+    launch(Dispatchers.IO) { block() }
+}
+
+fun CoroutineScope.launchMain(block: suspend CoroutineScope.() -> Unit) {
+    launch(Dispatchers.Main) { block() }
+}
+
+// String helpers
+fun String.toIntOrDefault(default: Int): Int {
+    return try { toInt() } catch (e: NumberFormatException) { default }
+}
+
+fun String.toLongOrDefault(default: Long): Long {
+    return try { toLong() } catch (e: NumberFormatException) { default }
+}

@@ -1,0 +1,11 @@
+# Copie este arquivo para local.properties e preencha os valores
+# NÃO commite o local.properties real (contém senhas)
+
+# SDK location (preenchido automaticamente pelo Android Studio)
+# sdk.dir=/caminho/para/Android/Sdk
+
+# Keystore para build de release
+storeFile=../keystore/release.jks
+storePassword=SUA_SENHA_KEYSTORE
+keyAlias=screen-time-key
+keyPassword=SUA_SENHA_KEY

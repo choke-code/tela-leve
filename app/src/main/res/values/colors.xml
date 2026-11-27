@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand colors -->
+    <color name="brand_green">#2E7D32</color>
+    <color name="brand_green_light">#4CAF50</color>
+    <color name="brand_green_dark">#1B5E20</color>
+    <color name="brand_accent">#FF9800</color>
+    
+    <!-- Splash -->
+    <color name="splash_background">#FAFAFA</color>
+</resources>

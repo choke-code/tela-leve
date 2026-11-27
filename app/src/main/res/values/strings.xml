@@ -1,0 +1,232 @@
+<resources>
+    <string name="app_name">Tela Leve</string>
+    <string name="app_name_short">Tela Leve</string>
+    
+    <!-- Navigation -->
+    <string name="nav_home">Início</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_sites">Sites</string>
+    <string name="nav_statistics">Estatísticas</string>
+    <string name="nav_settings">Configurações</string>
+    
+    <!-- Home -->
+    <string name="home_title">Bem-estar Digital</string>
+    <string name="home_total_screen_time">Tempo total de tela</string>
+    <string name="home_most_used">Mais usados</string>
+    <string name="home_app_limits">Limites de apps</string>
+    <string name="home_site_blocks">Sites bloqueados</string>
+    <string name="home_see_all">Ver todos</string>
+    <string name="home_no_data">Nenhum dado disponível</string>
+    <string name="home_enable_monitoring">Ativar monitoramento</string>
+    
+    <!-- Apps -->
+    <string name="apps_title">Apps Instalados</string>
+    <string name="apps_search_hint">Buscar apps…</string>
+    <string name="apps_no_limit">Sem limite</string>
+    <string name="apps_limit_reached">Limite atingido</string>
+    <string name="apps_blocked">Bloqueado</string>
+    <string name="apps_set_limit">Definir limite</string>
+    <string name="apps_edit_limit">Editar limite</string>
+    <string name="apps_remove_limit">Remover limite</string>
+    <string name="apps_disable_limit">Desativar limite</string>
+    <string name="apps_weekly_schedule">Programação semanal</string>
+    <string name="apps_usage_today">Uso hoje</string>
+    <string name="apps_remaining">Restante</string>
+    <string name="apps_limit_format">%1$s de %2$s</string>
+    <string name="apps_no_apps_found">Nenhum app encontrado</string>
+    <string name="apps_grant_usage_access">Conceder acesso aos dados de uso</string>
+    <string name="apps_grant_usage_access_desc">Para monitorar o tempo de uso, o app precisa de permissão especial nas configurações do sistema.</string>
+    <string name="apps_open_settings">Abrir configurações</string>
+    
+    <!-- App Detail -->
+    <string name="app_detail_title">Detalhes do App</string>
+    <string name="app_detail_daily_limit">Limite diário</string>
+    <string name="app_detail_weekly_schedule">Programação semanal</string>
+    <string name="app_detail_usage_history">Histórico de uso</string>
+    <string name="app_detail_notifications">Notificações de limite</string>
+    <string name="app_detail_grace_period">Período de tolerância</string>
+    <string name="app_detail_set_limit">Definir limite</string>
+    <string name="app_detail_edit_schedule">Editar programação</string>
+    <string name="app_detail_disable">Desativar limite</string>
+    <string name="app_detail_delete">Excluir limite</string>
+    
+    <!-- Limit Editor -->
+    <string name="limit_editor_title">Limite de Tempo</string>
+    <string name="limit_editor_daily">Limite diário padrão</string>
+    <string name="limit_editor_hours">Horas</string>
+    <string name="limit_editor_minutes">Minutos</string>
+    <string name="limit_editor_no_limit">Sem limite (ilimitado)</string>
+    <string name="limit_editor_save">Salvar</string>
+    <string name="limit_editor_cancel">Cancelar</string>
+    <string name="limit_editor_error_zero">O limite deve ser maior que zero</string>
+    
+    <!-- Weekly Schedule -->
+    <string name="schedule_title">Programação Semanal</string>
+    <string name="schedule_day_format">%1$s: %2$s</string>
+    <string name="schedule_no_limit">Sem limite</string>
+    <string name="schedule_disabled">Desativado</string>
+    <string name="schedule_copy_day">Copiar dia</string>
+    <string name="schedule_paste_day">Colar no dia</string>
+    <string name="schedule_clear_day">Limpar dia</string>
+    <string name="schedule_all_day">Todo o dia</string>
+    <string name="schedule_time_range">%1$s - %2$s</string>
+    <string name="schedule_enabled">Ativo</string>
+    <string name="schedule_disabled_short">Inativo</string>
+    <string name="schedule_copy_confirm">Programação copiada de %1$s</string>
+    <string name="schedule_paste_confirm">Programação colada em %1$s</string>
+    
+    <!-- Sites -->
+    <string name="sites_title">Bloqueio de Sites</string>
+    <string name="sites_add_site">Adicionar site</string>
+    <string name="sites_domain_hint">Ex: youtube.com ou *.youtube.com</string>
+    <string name="sites_domain_label">Domínio</string>
+    <string name="sites_block_subdomains">Bloquear subdomínios</string>
+    <string name="sites_schedule">Programação</string>
+    <string name="sites_enabled">Ativo</string>
+    <string name="sites_disabled">Inativo</string>
+    <string name="sites_no_sites">Nenhum site bloqueado</string>
+    <string name="sites_add_first">Adicione seu primeiro site</string>
+    <string name="sites_vpn_required">VPN necessária</string>
+    <string name="sites_vpn_desc">Para bloquear sites, o app cria uma VPN local que filtra apenas consultas DNS. Seus dados não saem do dispositivo.</string>
+    <string name="sites_enable_vpn">Ativar VPN</string>
+    <string name="sites_vpn_active">VPN ativa</string>
+    <string name="sites_vpn_inactive">VPN inativa</string>
+    <string name="sites_blocked_attempts">Tentativas bloqueadas</string>
+    <string name="sites_access_log">Log de acessos</string>
+    <string name="sites_wildcard_info">Use * para bloquear todos os subdomínios (ex: *.youtube.com bloqueia m.youtube.com, music.youtube.com, etc.)</string>
+    
+    <!-- Site Detail -->
+    <string name="site_detail_title">Detalhes do Site</string>
+    <string name="site_detail_blocked_count">Bloqueado %1$d vezes hoje</string>
+    <string name="site_detail_attempts">Tentativas de acesso</string>
+    <string name="site_detail_edit">Editar</string>
+    <string name="site_detail_delete">Excluir</string>
+    <string name="site_detail_disable">Desativar</string>
+    
+    <!-- Statistics -->
+    <string name="stats_title">Estatísticas</string>
+    <string name="stats_today">Hoje</string>
+    <string name="stats_week">Semana</string>
+    <string name="stats_month">Mês</string>
+    <string name="stats_total_time">Tempo total</string>
+    <string name="stats_avg_daily">Média diária</string>
+    <string name="stats_most_used_app">App mais usado</string>
+    <string name="stats_top_apps">Top Apps</string>
+    <string name="stats_usage_chart">Gráfico de uso</string>
+    <string name="stats_comparison">Comparação</string>
+    <string name="stats_weekdays">Dias da semana</string>
+    <string name="stats_sites_blocked">Sites bloqueados</string>
+    <string name="stats_blocked_attempts">Tentativas bloqueadas</string>
+    <string name="stats_no_data">Dados insuficientes para gerar gráficos</string>
+    
+    <!-- Settings -->
+    <string name="settings_title">Configurações</string>
+    <string name="settings_permissions">Permissões</string>
+    <string name="settings_monitoring">Monitoramento</string>
+    <string name="settings_notifications">Notificações</string>
+    <string name="settings_appearance">Aparência</string>
+    <string name="settings_data">Dados</string>
+    <string name="settings_about">Sobre</string>
+    
+    <!-- Permissions -->
+    <string name="perm_usage_access">Acesso aos dados de uso</string>
+    <string name="perm_usage_access_desc">Necessário para monitorar tempo de uso dos apps</string>
+    <string name="perm_usage_access_granted">Concedido</string>
+    <string name="perm_usage_access_denied">Não concedido</string>
+    <string name="perm_overlay">Exibir sobre outros apps</string>
+    <string name="perm_overlay_desc">Necessário para mostrar tela de bloqueio</string>
+    <string name="perm_overlay_granted">Concedido</string>
+    <string name="perm_overlay_denied">Não concedido</string>
+    <string name="perm_battery">Otimização de bateria</string>
+    <string name="perm_battery_desc">Desative para o app funcionar em segundo plano</string>
+    <string name="perm_battery_granted">Sem restrições</string>
+    <string name="perm_battery_denied">Otimizado</string>
+    <string name="perm_notifications">Notificações</string>
+    <string name="perm_notifications_desc">Para alertas de limite atingido</string>
+    <string name="perm_notifications_granted">Ativado</string>
+    <string name="perm_notifications_denied">Desativado</string>
+    <string name="perm_vpn">VPN local (DNS)</string>
+    <string name="perm_vpn_desc">Para bloqueio de sites via filtro DNS</string>
+    
+    <!-- Monitoring -->
+    <string name="settings_monitoring_enabled">Monitoramento ativo</string>
+    <string name="settings_monitoring_desc">Ative para rastrear tempo de uso</string>
+    <string name="settings_daily_reset">Reset diário às</string>
+    <string name="settings_daily_reset_desc">Hora em que os contadores diários zeram</string>
+    <string name="settings_grace_period">Período de tolerância</string>
+    <string name="settings_grace_period_desc">Tempo extra após atingir o limite antes de bloquear</string>
+    
+    <!-- Notifications -->
+    <string name="settings_notifications_enabled">Notificações</string>
+    <string name="settings_notifications_desc">Receba alertas quando limites forem atingidos</string>
+    <string name="settings_limit_notifications">Notificações de limite</string>
+    <string name="settings_limit_notifications_desc">Avisar quando app atingir o limite</string>
+    <string name="settings_site_notifications">Notificações de sites</string>
+    <string name="settings_site_notifications_desc">Avisar quando site for bloqueado</string>
+    
+    <!-- Appearance -->
+    <string name="settings_theme">Tema</string>
+    <string name="settings_theme_system">Sistema</string>
+    <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_dark">Escuro</string>
+    <string name="settings_theme_desc">Escolha o tema do aplicativo</string>
+    
+    <!-- Data -->
+    <string name="settings_export">Exportar configurações</string>
+    <string name="settings_import">Importar configurações</string>
+    <string name="settings_export_desc">Salva limites, programações e preferências em arquivo JSON</string>
+    <string name="settings_import_desc">Restaura configurações de um arquivo JSON</string>
+    <string name="settings_clear_data">Limpar todos os dados</string>
+    <string name="settings_clear_data_desc">Remove histórico, limites e configurações (irreversível)</string>
+    <string name="settings_confirm_clear">Tem certeza? Isso não pode ser desfeito.</string>
+    
+    <!-- About -->
+    <string name="settings_version">Versão</string>
+    <string name="settings_license">Licença</string>
+    <string name="settings_privacy">Privacidade</string>
+    <string name="settings_github">GitHub</string>
+    <string name="settings_privacy_desc">Este app não coleta nenhum dado. Tudo fica no seu dispositivo.</string>
+    <string name="settings_no_ads">Sem anúncios, sem rastreamento, 100% gratuito</string>
+    
+    <!-- Common -->
+    <string name="ok">OK</string>
+    <string name="cancel">Cancelar</string>
+    <string name="save">Salvar</string>
+    <string name="delete">Excluir</string>
+    <string name="edit">Editar</string>
+    <string name="enable">Ativar</string>
+    <string name="disable">Desativar</string>
+    <string name="add">Adicionar</string>
+    <string name="remove">Remover</string>
+    <string name="copy">Copiar</string>
+    <string name="paste">Colar</string>
+    <string name="clear">Limpar</string>
+    <string name="confirm">Confirmar</string>
+    <string name="yes">Sim</string>
+    <string name="no">Não</string>
+    <string name="loading">Carregando…</string>
+    <string name="error">Erro</string>
+    <string name="retry">Tentar novamente</string>
+    <string name="done">Concluído</string>
+    
+    <!-- Time format -->
+    <string name="time_format_hours">%d h</string>
+    <string name="time_format_minutes">%d min</string>
+    <string name="time_format_hours_minutes" formatted="false">%d h %d min</string>
+    
+    <!-- Days -->
+    <string name="day_sunday">Domingo</string>
+    <string name="day_monday">Segunda-feira</string>
+    <string name="day_tuesday">Terça-feira</string>
+    <string name="day_wednesday">Quarta-feira</string>
+    <string name="day_thursday">Quinta-feira</string>
+    <string name="day_friday">Sexta-feira</string>
+    <string name="day_saturday">Sábado</string>
+    <string name="day_sunday_short">Dom</string>
+    <string name="day_monday_short">Seg</string>
+    <string name="day_tuesday_short">Ter</string>
+    <string name="day_wednesday_short">Qua</string>
+    <string name="day_thursday_short">Qui</string>
+    <string name="day_friday_short">Sex</string>
+    <string name="day_saturday_short">Sáb</string>
+</resources>

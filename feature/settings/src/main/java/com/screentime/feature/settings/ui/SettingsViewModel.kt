@@ -1,0 +1,225 @@
+﻿package com.screentime.feature.settings.ui
+
+import android.app.AppOpsManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.provider.Settings
+import dagger.hilt.android.lifecycle.HiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.screentime.core.common.Constants
+import com.screentime.core.common.canDrawOverlays
+import com.screentime.core.common.isBatteryOptimizationIgnored
+import com.screentime.core.common.isUsageStatsPermissionGranted
+import com.screentime.core.common.openBatteryOptimizationSettings
+import com.screentime.core.common.openOverlaySettings
+import com.screentime.core.common.openSamsungNeverSleepingSettings
+import com.screentime.core.common.openUsageAccessSettings
+import com.screentime.core.data.SettingsRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.io.File
+import javax.inject.Inject
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context,
+    private val settingsRepository: SettingsRepository
+) : ViewModel() {
+    
+    // Permission states
+    private val _usageAccessGranted = MutableStateFlow(false)
+    private val _overlayGranted = MutableStateFlow(false)
+    private val _batteryOptimized = MutableStateFlow(true)
+    private val _notificationsGranted = MutableStateFlow(true)
+    
+    val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted
+    val overlayGranted: StateFlow<Boolean> = _overlayGranted
+    val batteryOptimized: StateFlow<Boolean> = _batteryOptimized
+    val notificationsGranted: StateFlow<Boolean> = _notificationsGranted
+    
+    // Settings
+    private val _monitoringEnabled = MutableStateFlow(true)
+    val monitoringEnabled: StateFlow<Boolean> = _monitoringEnabled
+    
+    private val _dailyResetHour = MutableStateFlow(Constants.DEFAULT_DAILY_RESET_HOUR)
+    val dailyResetHour: StateFlow<Int> = _dailyResetHour
+    
+    private val _gracePeriodMinutes = MutableStateFlow(Constants.DEFAULT_GRACE_PERIOD_MINUTES)
+    val gracePeriodMinutes: StateFlow<Int> = _gracePeriodMinutes
+    
+    private val _limitNotificationsEnabled = MutableStateFlow(true)
+    val limitNotificationsEnabled: StateFlow<Boolean> = _limitNotificationsEnabled
+    
+    private val _siteNotificationsEnabled = MutableStateFlow(true)
+    val siteNotificationsEnabled: StateFlow<Boolean> = _siteNotificationsEnabled
+    
+    private val _themeMode = MutableStateFlow(Constants.ThemeMode.SYSTEM)
+    val themeMode: StateFlow<Constants.ThemeMode> = _themeMode
+    
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading
+    
+    private val _exportImportError = MutableStateFlow<String?>(null)
+    val exportImportError: StateFlow<String?> = _exportImportError
+    
+    private val _exportImportSuccess = MutableStateFlow<String?>(null)
+    val exportImportSuccess: StateFlow<String?> = _exportImportSuccess
+    
+    init {
+        loadSettings()
+        observePermissionChanges()
+    }
+    
+    private fun loadSettings() {
+        viewModelScope.launch {
+            _isLoading.value = true
+            launch { settingsRepository.monitoringEnabled.collect { _monitoringEnabled.value = it } }
+            launch { settingsRepository.dailyResetHour.collect { _dailyResetHour.value = it } }
+            launch { settingsRepository.gracePeriodMinutes.collect { _gracePeriodMinutes.value = it } }
+            launch { settingsRepository.limitNotificationsEnabled.collect { _limitNotificationsEnabled.value = it } }
+            launch { settingsRepository.siteNotificationsEnabled.collect { _siteNotificationsEnabled.value = it } }
+            launch { settingsRepository.themeMode.collect { _themeMode.value = it } }
+            _isLoading.value = false
+        }
+    }
+    
+    private fun observePermissionChanges() {
+        viewModelScope.launch {
+            while (true) {
+                refreshPermissions()
+                kotlinx.coroutines.delay(5000)
+            }
+        }
+    }
+    
+    fun refreshPermissions() {
+        _usageAccessGranted.value = context.isUsageStatsPermissionGranted()
+        _overlayGranted.value = context.canDrawOverlays()
+        _batteryOptimized.value = !context.isBatteryOptimizationIgnored()
+        
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val nm = context.getSystemService(android.app.NotificationManager::class.java)
+            _notificationsGranted.value = nm.areNotificationsEnabled()
+        }
+    }
+    
+    // Permission actions
+    fun openUsageAccessSettings() = context.openUsageAccessSettings()
+    fun openOverlaySettings() = context.openOverlaySettings()
+    fun openBatteryOptimizationSettings() = context.openBatteryOptimizationSettings()
+    fun openSamsungNeverSleepingSettings() = context.openSamsungNeverSleepingSettings()
+    fun openNotificationSettings() {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        context.startActivity(intent)
+    }
+    
+    // Settings actions
+    fun setMonitoringEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setMonitoringEnabled(enabled)
+            val service = Intent().setClassName(
+                context.packageName,
+                "com.screentime.feature.blocking.service.AppMonitorService"
+            )
+            if (enabled) {
+                androidx.core.content.ContextCompat.startForegroundService(context, service)
+            } else {
+                context.stopService(service)
+            }
+        }
+    }
+    
+    fun setDailyResetHour(hour: Int) {
+        viewModelScope.launch {
+            settingsRepository.setDailyResetHour(hour)
+        }
+    }
+    
+    fun setGracePeriodMinutes(minutes: Int) {
+        viewModelScope.launch {
+            settingsRepository.setGracePeriodMinutes(minutes)
+        }
+    }
+    
+    fun setLimitNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setLimitNotificationsEnabled(enabled)
+        }
+    }
+    
+    fun setSiteNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setSiteNotificationsEnabled(enabled)
+        }
+    }
+    
+    fun setThemeMode(mode: Constants.ThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.setThemeMode(mode)
+        }
+    }
+    
+    // Data management - Export/Import
+    fun exportData(file: File) {
+        viewModelScope.launch {
+            _exportImportError.value = null
+            _exportImportSuccess.value = null
+            val success = settingsRepository.exportData(file)
+            if (success) {
+                _exportImportSuccess.value = "Configurações exportadas para ${file.name}"
+            } else {
+                _exportImportError.value = "Falha ao exportar configurações"
+            }
+        }
+    }
+    
+    fun importData(file: File) {
+        viewModelScope.launch {
+            _exportImportError.value = null
+            _exportImportSuccess.value = null
+            val success = settingsRepository.importData(file)
+            if (success) {
+                _exportImportSuccess.value = "Configurações importadas com sucesso"
+                loadSettings() // Reload to update UI
+            } else {
+                _exportImportError.value = "Falha ao importar: arquivo inválido ou corrompido"
+            }
+        }
+    }
+    
+    fun clearAllData() {
+        viewModelScope.launch {
+            settingsRepository.clearAllData()
+            _exportImportSuccess.value = "Todos os dados foram limpos"
+        }
+    }
+
+    fun clearMessages() {
+        _exportImportError.value = null
+        _exportImportSuccess.value = null
+    }
+    
+    // Version info
+    val versionName: String
+        get() = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+        } catch (e: Exception) {
+            "1.0.0"
+        }
+    
+    val versionCode: Int
+        get() = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionCode
+        } catch (e: Exception) {
+            1
+        }
+}

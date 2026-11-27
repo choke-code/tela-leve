@@ -1,0 +1,393 @@
+﻿package com.screentime.feature.blocking.service
+
+import android.app.AppOpsManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.IBinder
+import android.os.Process
+import android.provider.Settings
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.screentime.core.database.AppDatabase
+import com.screentime.core.domain.model.UsageHistory
+import com.screentime.feature.blocking.ui.LockOverlayActivity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
+
+class AppMonitorService : Service() {
+
+    companion object {
+        private const val TAG = "AppMonitorService"
+        private const val NOTIFICATION_ID = 1001
+        private const val CHANNEL_ID = "app_monitor"
+        private const val CHANNEL_LIMITS = "app_limits"
+
+        private const val POLL_INTERVAL_MS = 900L
+        private const val REQUERY_OVERLAP_MS = 15_000L
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        val monitoringStatus = MutableStateFlow(false)
+
+        @Volatile
+        var currentForegroundPackage: String? = null
+
+        @Volatile
+        var foregroundStartTime: Long = 0
+
+        private val blockTimers = ConcurrentHashMap<String, Job>()
+
+        fun start(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, AppMonitorService::class.java)
+            )
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, AppMonitorService::class.java))
+        }
+
+        fun isMonitoringActive(): Boolean = isRunning
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val usageStatsManager: UsageStatsManager by lazy {
+        getSystemService(UsageStatsManager::class.java)
+    }
+    private val pm: PackageManager by lazy { applicationContext.packageManager }
+    private var database: AppDatabase? = null
+    private var pollingJob: Job? = null
+    private var currentSessionStart: Long = 0
+    private var lastProcessedEventTime: Long = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        Log.d(TAG, "onCreate")
+        database = AppDatabase.getInstance(this)
+        createNotificationChannels()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.d(TAG, "onStartCommand")
+        startForeground(NOTIFICATION_ID, buildNotification())
+        startMonitoring()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        Log.d(TAG, "onDestroy")
+        stopMonitoring()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startMonitoring() {
+        if (isRunning) return
+
+        if (!hasUsageStatsPermission()) {
+            Log.w(TAG, "Permissao de uso nao concedida")
+            monitoringStatus.value = false
+            stopSelf()
+            return
+        }
+
+        isRunning = true
+        monitoringStatus.value = true
+        pollingJob = scope.launch { pollLoop() }
+        Log.i(TAG, "Monitoramento iniciado")
+    }
+
+    private fun stopMonitoring() {
+        if (!isRunning) return
+        isRunning = false
+        monitoringStatus.value = false
+        pollingJob?.cancel()
+        pollingJob = null
+        blockTimers.values.forEach { it.cancel() }
+        blockTimers.clear()
+        currentForegroundPackage = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        Log.i(TAG, "Monitoramento parado")
+    }
+
+    private suspend fun pollLoop() {
+        var lastQueryTime = System.currentTimeMillis() - REQUERY_OVERLAP_MS
+
+        while (scope.isActive && isRunning) {
+            try {
+                val now = System.currentTimeMillis()
+                val events = usageStatsManager.queryEvents(lastQueryTime, now + REQUERY_OVERLAP_MS)
+                lastQueryTime = now
+                if (events != null) processUsageEvents(events, now)
+                delay(POLL_INTERVAL_MS)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Erro no polling", e)
+                delay(POLL_INTERVAL_MS * 2)
+            }
+        }
+    }
+
+    private suspend fun processUsageEvents(events: UsageEvents, now: Long) {
+        val event = UsageEvents.Event()
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+
+            // A consulta usa uma sobreposicao de 15s para nao perder eventos.
+            // Ignora eventos ja processados para nao contar o tempo duas vezes.
+            if (event.timeStamp < lastProcessedEventTime) continue
+            lastProcessedEventTime = event.timeStamp
+
+            when (event.eventType) {
+                UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                    val previous = currentForegroundPackage
+                    val previousStart = currentSessionStart
+                    if (previous != null && previous != event.packageName) {
+                        closeSession(previous, previousStart, event.timeStamp)
+                    }
+                    currentForegroundPackage = event.packageName
+                    currentSessionStart = event.timeStamp
+                    foregroundStartTime = event.timeStamp
+                    if (event.packageName != null) {
+                        checkAndScheduleBlock(event.packageName, now)
+                    }
+                }
+
+                UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                    if (event.packageName != null && event.packageName == currentForegroundPackage) {
+                        closeSession(event.packageName, currentSessionStart, event.timeStamp)
+                        currentForegroundPackage = null
+                        currentSessionStart = 0
+                        foregroundStartTime = 0
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun closeSession(packageName: String, start: Long, end: Long) {
+        val duration = end - start
+        if (duration <= 0) return
+        recordUsage(packageName, end, duration)
+    }
+
+    private suspend fun recordUsage(packageName: String, endTime: Long, duration: Long) {
+        val db = database ?: return
+        try {
+            val todayStart = com.screentime.core.common.getTodayStartMillis()
+            val existing = db.appDao().getUsageHistory(packageName, todayStart).firstOrNull()
+            val updated = UsageHistory(
+                packageName = packageName,
+                date = todayStart,
+                totalForegroundMillis = (existing?.totalForegroundMillis ?: 0L) + duration,
+                launchCount = (existing?.launchCount ?: 0) + 1,
+                lastEventTimestamp = endTime
+            )
+            db.appDao().upsertUsageHistory(updated)
+        } catch (e: Exception) {
+            Log.e(TAG, "Erro ao gravar uso de $packageName", e)
+        }
+    }
+
+    private fun checkAndScheduleBlock(packageName: String, now: Long) {
+        scope.launch {
+            try {
+                val db = database ?: return@launch
+                val limit = db.appDao().getLimit(packageName).firstOrNull()
+                if (limit == null || !limit.isEnabled) {
+                    cancelBlockTimer(packageName)
+                    return@launch
+                }
+
+                val schedules = db.appDao().getSchedulesForApp(packageName).firstOrNull().orEmpty()
+                val dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+                val todaySchedule = schedules.firstOrNull { it.dayOfWeek == dayOfWeek }
+                val effectiveLimit = todaySchedule?.limitMillis?.takeIf { it > 0 } ?: limit.dailyLimitMillis
+
+                if (effectiveLimit <= 0) {
+                    cancelBlockTimer(packageName)
+                    return@launch
+                }
+
+                val todayStart = com.screentime.core.common.getTodayStartMillis()
+                val usage = db.appDao().getUsageHistory(packageName, todayStart).firstOrNull()
+                val usedMillis = usage?.totalForegroundMillis ?: 0L
+                val inSession = if (packageName == currentForegroundPackage) {
+                    now - foregroundStartTime
+                } else 0L
+                val currentUsed = usedMillis + inSession
+                val remaining = effectiveLimit - currentUsed
+
+                if (remaining <= 0) {
+                    showLockOverlay(packageName)
+                } else {
+                    scheduleBlockTimer(packageName, remaining)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Erro ao verificar limite de $packageName", e)
+            }
+        }
+    }
+
+    private fun scheduleBlockTimer(packageName: String, remainingMillis: Long) {
+        cancelBlockTimer(packageName)
+        val job = scope.launch {
+            try {
+                delay(remainingMillis + getGracePeriodMillis())
+                if (currentForegroundPackage == packageName && isStillOverLimit(packageName)) {
+                    showLockOverlay(packageName)
+                }
+            } catch (e: CancellationException) {
+                // cancelado
+            }
+        }
+        blockTimers[packageName] = job
+    }
+
+    private fun cancelBlockTimer(packageName: String) {
+        blockTimers.remove(packageName)?.cancel()
+    }
+
+    private suspend fun isStillOverLimit(packageName: String): Boolean {
+        val db = database ?: return false
+        val limit = db.appDao().getLimit(packageName).firstOrNull() ?: return false
+        if (!limit.isEnabled) return false
+
+        val schedules = db.appDao().getSchedulesForApp(packageName).firstOrNull().orEmpty()
+        val dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        val todaySchedule = schedules.firstOrNull { it.dayOfWeek == dayOfWeek }
+        val effectiveLimit = todaySchedule?.limitMillis?.takeIf { it > 0 } ?: limit.dailyLimitMillis
+        if (effectiveLimit <= 0) return false
+
+        val todayStart = com.screentime.core.common.getTodayStartMillis()
+        val usage = db.appDao().getUsageHistory(packageName, todayStart).firstOrNull()
+        val storedMillis = usage?.totalForegroundMillis ?: 0L
+        // A sessao atual ainda nao foi gravada no banco (so e gravada ao sair do app),
+        // portanto soma o tempo em andamento para saber se o limite foi atingido agora.
+        val inSession = if (packageName == currentForegroundPackage) {
+            System.currentTimeMillis() - foregroundStartTime
+        } else 0L
+        return storedMillis + inSession >= effectiveLimit
+    }
+
+    private fun showLockOverlay(packageName: String) {
+        Log.i(TAG, "Bloqueando $packageName")
+        val intent = Intent(this, LockOverlayActivity::class.java).apply {
+            putExtra("package_name", packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Falha ao abrir overlay", e)
+        }
+        sendLimitNotification(packageName)
+    }
+
+    private fun getGracePeriodMillis(): Long = 30_000L // 30s de tolerancia
+
+    private fun hasUsageStatsPermission(): Boolean {
+        val appOps = getSystemService(AppOpsManager::class.java)
+        val mode = appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            packageName
+        )
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun getAppLabel(packageName: String): String = try {
+        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+    } catch (e: Exception) {
+        packageName
+    }
+
+    private fun openAppIntent(): PendingIntent {
+        val intent = pm.getLaunchIntentForPackage(this.packageName)
+            ?: Intent(Settings.ACTION_SETTINGS)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(
+            this, 0, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun buildNotification(): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Tela Leve")
+            .setContentText("Monitorando uso de apps...")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentIntent(openAppIntent())
+            .setOngoing(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(true)
+            .build()
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            val monitor = NotificationChannel(
+                CHANNEL_ID,
+                "Monitoramento de apps",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Mantem o monitoramento de tempo de uso ativo"
+                setShowBadge(false)
+            }
+            val limits = NotificationChannel(
+                CHANNEL_LIMITS,
+                "Limites atingidos",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Avisos quando um app atinge o limite diario"
+            }
+            manager.createNotificationChannel(monitor)
+            manager.createNotificationChannel(limits)
+        }
+    }
+
+    private fun sendLimitNotification(packageName: String) {
+        val label = getAppLabel(packageName)
+        val notification = NotificationCompat.Builder(this, CHANNEL_LIMITS)
+            .setContentTitle("Limite atingido")
+            .setContentText("$label excedeu o tempo limite diario")
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentIntent(openAppIntent())
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .build()
+        getSystemService(NotificationManager::class.java)
+            .notify((packageName.hashCode() and 0x7FFFFFFF), notification)
+    }
+}

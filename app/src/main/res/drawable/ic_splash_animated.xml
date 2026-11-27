@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Relogio da tela de abertura -->
+    <path
+        android:fillColor="#2E7D32"
+        android:pathData="M60,18a42,42 0,1 0,0.001 0z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6"
+        android:pathData="M60,30a30,30 0,1 0,0.001 0z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M60,60L60,42" />
+    <path
+        android:strokeColor="#FFB74D"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M60,60L76,68" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M60,56a4,4 0,1 0,0.001 0z" />
+</vector>
