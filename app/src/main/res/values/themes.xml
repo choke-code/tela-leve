@@ -9,11 +9,10 @@
         <item name="android:windowTranslucentNavigation">false</item>
     </style>
 
-    <!-- Splash theme - Core SplashScreen API -->
-    <style name="Theme.ScreenTime.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated</item>
-        <item name="windowSplashScreenAnimationDuration">300</item>
-        <item name="postSplashScreenTheme">@style/Theme.ScreenTime</item>
+    <!-- Splash theme - simple, no Core SplashScreen API (minSdk 26) -->
+    <style name="Theme.ScreenTime.Splash" parent="Theme.ScreenTime">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
     </style>
 </resources>
