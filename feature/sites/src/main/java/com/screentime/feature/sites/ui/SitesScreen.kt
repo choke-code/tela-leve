@@ -21,9 +21,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Web
@@ -38,6 +44,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -52,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,6 +70,7 @@ import com.screentime.core.ui.component.EmptyState
 import com.screentime.core.ui.component.LoadingIndicator
 import com.screentime.core.ui.theme.BrandColors
 import com.screentime.feature.sites.service.DnsVpnService
+import java.util.Locale
 
 @Composable
 fun SitesScreen(
@@ -74,8 +83,11 @@ fun SitesScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val showOnlyEnabled by viewModel.showOnlyEnabled.collectAsStateWithLifecycle()
     val vpnActive by DnsVpnService.vpnStatus.collectAsStateWithLifecycle()
+    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
 
     var showAddDialog by remember { mutableStateOf(false) }
+    var showPresetPicker by remember { mutableStateOf(false) }
+    var presetSearchQuery by remember { mutableStateOf("") }
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -103,13 +115,24 @@ fun SitesScreen(
             TopAppBar(
                 title = { Text("Sites bloqueados", fontWeight = FontWeight.Medium) },
                 actions = {
-                    Box(
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .size(12.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (vpnActive) BrandColors.Green else BrandColors.Accent)
-                    )
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Indicador de status da VPN
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (vpnActive) BrandColors.Green else BrandColors.Accent)
+                        )
+                        Text(
+                            text = if (vpnActive) "VPN ativa" else "VPN inativa",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
@@ -177,6 +200,20 @@ fun SitesScreen(
                     singleLine = true
                 )
 
+                // Chips de categoria para presets
+                if (searchQuery.isBlank() && sitesWithData.isEmpty()) {
+                    PresetCategoryChips(
+                        selectedCategory = selectedCategory,
+                        onCategoryClick = { category ->
+                            if (selectedCategory == category) {
+                                viewModel.setSelectedCategory(null)
+                            } else {
+                                viewModel.setSelectedCategory(category)
+                            }
+                        }
+                    )
+                }
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -201,6 +238,14 @@ fun SitesScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Adicionar site")
                     }
+
+                    if (sitesWithData.isEmpty() && searchQuery.isBlank()) {
+                        OutlinedButton(onClick = { showPresetPicker = true }) {
+                            Icon(Icons.Filled.Language, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sugestões")
+                        }
+                    }
                 }
             }
 
@@ -210,7 +255,13 @@ fun SitesScreen(
                 EmptyState(
                     icon = Icons.Filled.Web,
                     title = if (searchQuery.isNotBlank()) "Nenhum site encontrado" else "Nenhum site bloqueado",
-                    message = if (searchQuery.isNotBlank()) "Tente outra busca" else "Toque em 'Adicionar site' para comecar"
+                    message = if (searchQuery.isNotBlank()) {
+                        "Tente outra busca"
+                    } else if (selectedCategory != null) {
+                        "Nenhum site desta categoria adicionado ainda"
+                    } else {
+                        "Toque em 'Adicionar site' ou 'Sugestões' para começar"
+                    }
                 )
             } else {
                 LazyColumn(
@@ -244,9 +295,22 @@ fun SitesScreen(
             }
         )
     }
+
+    if (showPresetPicker) {
+        PresetPickerDialog(
+            onDismiss = { showPresetPicker = false; presetSearchQuery = "" },
+            onAdd = { domain, blockSub ->
+                viewModel.addSite(domain, blockSub)
+                showPresetPicker = false
+                presetSearchQuery = ""
+            },
+            searchQuery = presetSearchQuery,
+            onSearchChange = { presetSearchQuery = it }
+        )
+    }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SiteCard(
     siteData: SitesViewModel.SiteWithData,
@@ -287,7 +351,7 @@ fun SiteCard(
 
                     if (site.blockSubdomains) {
                         Text(
-                            text = "subdominios",
+                            text = "subdomínios",
                             fontSize = 10.sp,
                             color = BrandColors.Green,
                             modifier = Modifier
@@ -336,6 +400,232 @@ fun SiteCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PresetCategoryChips(
+    selectedCategory: String?,
+    onCategoryClick: (String) -> Unit
+) {
+    val categories = SitePresets.CATEGORIES
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Categorias rápidas",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        androidx.compose.foundation.lazy.LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)
+        ) {
+            items(categories) { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat.name,
+                    onClick = { onCategoryClick(cat.name) },
+                    label = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .background(Color(cat.color), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                // Ícone simples usando primeira letra
+                                Text(
+                                    text = cat.name.first().toString(),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                            Text(cat.name, fontSize = 13.sp)
+                        }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(cat.color).copy(alpha = 0.2f),
+                        selectedLabelColor = Color(cat.color),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PresetPickerDialog(
+    onDismiss: () -> Unit,
+    onAdd: (String, Boolean) -> Unit,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit
+) {
+    val categories = SitePresets.CATEGORIES
+    val filteredSites = remember(searchQuery) {
+        SitePresets.search(searchQuery)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("Adicionar site sugerido", fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(8.dp))
+                TextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    label = { Text("Buscar sugestão...") },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { onSearchChange("") }) {
+                                Icon(Icons.Filled.Clear, contentDescription = "Limpar", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            }
+        },
+        text = {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(400.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (searchQuery.isNotBlank()) {
+                    // Resultado da busca
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(filteredSites) { site ->
+                            PresetSiteRow(site = site, onAdd = onAdd)
+                        }
+                        if (filteredSites.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "Nenhuma sugestão encontrada",
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Lista por categorias
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(categories) { cat ->
+                            PresetCategorySection(category = cat, onAdd = onAdd)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("Fechar") }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PresetCategorySection(
+    category: SitePresets.PresetCategory,
+    onAdd: (String, Boolean) -> Unit
+) {
+    val color = Color(category.color)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = color.copy(alpha = 0.05f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(color, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = category.name.first().toString(),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    Text(category.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = color)
+                }
+                Text("${category.sites.size} sites", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(category.sites) { site ->
+                    PresetSiteRow(site = site, onAdd = onAdd)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PresetSiteRow(
+    site: SitePresets.PresetSite,
+    onAdd: (String, Boolean) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(site.label, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(site.domain, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(onClick = { onAdd(site.domain, site.blockSubdomains) }) {
+                Text("Adicionar")
+            }
+        }
+    }
+}
+
 @Composable
 fun AddSiteDialog(
     onDismiss: () -> Unit,
@@ -369,12 +659,12 @@ fun AddSiteDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Bloquear subdominios", modifier = Modifier.weight(1f))
+                    Text("Bloquear subdomínios", modifier = Modifier.weight(1f))
                     Checkbox(checked = blockSubdomains, onCheckedChange = { blockSubdomains = it })
                 }
 
                 Text(
-                    text = "Bloquear subdominios inclui m.youtube.com, music.youtube.com e outros.",
+                    text = "Bloquear subdomínios inclui m.youtube.com, music.youtube.com e outros.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

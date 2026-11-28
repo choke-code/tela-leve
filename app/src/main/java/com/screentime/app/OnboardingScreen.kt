@@ -84,8 +84,10 @@ fun OnboardingScreen(
             modifier = Modifier.padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // VectorDrawable (nao o adaptive-icon do mipmap, que crasha no
+            // painterResource do Compose).
             androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(R.mipmap.ic_launcher),
+                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_splash_animated),
                 contentDescription = null,
                 modifier = Modifier.size(80.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
             )
@@ -207,7 +209,7 @@ fun PermissionCard(
     val colors = MaterialTheme.colorScheme
 
     // onClick is only valid when not granted
-    val effectiveOnClick = if (!granted) onClick else { } as () -> Unit
+    val effectiveOnClick: () -> Unit = if (granted) ({}) else onClick
 
     Card(
         modifier = Modifier.fillMaxWidth(),

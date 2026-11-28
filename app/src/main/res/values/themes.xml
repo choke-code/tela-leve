@@ -9,10 +9,9 @@
         <item name="android:windowTranslucentNavigation">false</item>
     </style>
 
-    <!-- Splash theme - simple, no Core SplashScreen API (minSdk 26) -->
+    <!-- Splash theme - simples, sem Core SplashScreen API (minSdk 26) -->
     <style name="Theme.ScreenTime.Splash" parent="Theme.ScreenTime">
         <item name="android:windowBackground">@drawable/splash_background</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowFullscreen">true</item>
     </style>
 </resources>

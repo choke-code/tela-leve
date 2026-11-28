@@ -19,6 +19,10 @@ class ScreenTimeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Captura qualquer crash para que o usuario possa copiar o erro
+        // na proxima abertura do app (sem precisar de adb/USB).
+        CrashLogger.install(this)
+
         // Popula/atualiza a tabela de apps instalados assim que o processo sobe.
         appScope.launch {
             runCatching { appRepository.refreshInstalledApps() }

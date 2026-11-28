@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- ATENCAO: um <bitmap> NAO aceita VectorDrawable -> crashava ao inflar
+     o windowBackground do SplashActivity (Resources$NotFoundException).
+     Aqui o icone e referenciado com android:drawable, que aceita vector. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/splash_background" />
-    <item android:gravity="center">
-        <bitmap
-            android:src="@drawable/ic_splash_animated"
-            android:gravity="center" />
-    </item>
+    <item
+        android:drawable="@drawable/ic_splash_animated"
+        android:gravity="center" />
 </layer-list>

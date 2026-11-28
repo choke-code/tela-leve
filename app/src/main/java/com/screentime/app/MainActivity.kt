@@ -1,16 +1,34 @@
 package com.screentime.app
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -39,53 +57,111 @@ class MainActivity : ComponentActivity() {
 
     private val mainViewModel: MainViewModel by viewModels()
 
+    companion object {
+        const val TAG = "TelaLeve/Main"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.d(TAG, "onCreate - Hilt ok: ${::settingsRepository.isInitialized}")
+        setContent { SafeContent() }
+    }
 
-        setContent {
-            val themeMode by settingsRepository.themeMode
-                .collectAsStateWithLifecycle(initialValue = Constants.ThemeMode.SYSTEM)
-            val isFirstRun by mainViewModel.isFirstRun.collectAsStateWithLifecycle()
-            val allPermissionsGranted by mainViewModel.allCriticalPermissionsGranted.collectAsStateWithLifecycle()
-            val monitoringEnabled by mainViewModel.monitoringEnabled.collectAsStateWithLifecycle()
+    @Composable
+    fun SafeContent() {
+        val context = LocalContext.current
+        var crashText by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) { crashText = CrashLogger.readLast(context) }
 
-            val darkTheme = when (themeMode) {
-                Constants.ThemeMode.LIGHT -> false
-                Constants.ThemeMode.DARK -> true
-                else -> isSystemInDarkTheme()
-            }
+        val themeMode by settingsRepository.themeMode
+            .collectAsStateWithLifecycle(initialValue = Constants.ThemeMode.SYSTEM)
+        val isFirstRun by mainViewModel.isFirstRun.collectAsStateWithLifecycle()
+        val allPermissionsGranted by mainViewModel.allCriticalPermissionsGranted.collectAsStateWithLifecycle()
+        val monitoringEnabled by mainViewModel.monitoringEnabled.collectAsStateWithLifecycle()
 
-            ScreenTimeTheme(darkTheme = darkTheme) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    if (isFirstRun) {
-                        OnboardingScreen(
-                            viewModel = mainViewModel,
-                            onComplete = { mainViewModel.completeFirstRun() }
-                        )
-                    } else {
-                        AppNavHost(mainViewModel = mainViewModel)
-                    }
+        val darkTheme = when (themeMode) {
+            Constants.ThemeMode.LIGHT -> false
+            Constants.ThemeMode.DARK -> true
+            else -> isSystemInDarkTheme()
+        }
+
+        ScreenTimeTheme(darkTheme = darkTheme) {
+            Surface(modifier = Modifier.fillMaxSize()) {
+                val report = crashText
+                if (report != null) {
+                    CrashReportScreen(
+                        report = report,
+                        onDismiss = {
+                            CrashLogger.clear(context)
+                            crashText = null
+                        }
+                    )
+                } else if (isFirstRun) {
+                    OnboardingScreen(
+                        viewModel = mainViewModel,
+                        onComplete = { mainViewModel.completeFirstRun() }
+                    )
+                } else {
+                    AppNavHost(mainViewModel = mainViewModel)
                 }
             }
+        }
 
-            // Inicia o servico de monitoramento assim que o onboarding terminar
-            // e as permissoes criticas estiverem concedidas.
-            androidx.compose.runtime.LaunchedEffect(isFirstRun, allPermissionsGranted, monitoringEnabled) {
-                if (!isFirstRun && allPermissionsGranted && monitoringEnabled) {
-                    AppMonitorService.start(this@MainActivity)
-                }
+        // Inicia o servico de monitoramento quando o onboarding terminou,
+        // as permissoes estao concedidas e o monitoramento esta ligado.
+        LaunchedEffect(isFirstRun, allPermissionsGranted, monitoringEnabled) {
+            if (!isFirstRun && allPermissionsGranted && monitoringEnabled) {
+                runCatching { AppMonitorService.start(this@MainActivity) }
+                    .onFailure { Log.e(TAG, "Falha ao iniciar monitor", it) }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        mainViewModel.refreshPermissions()
-        if (!mainViewModel.isFirstRun.value &&
-            mainViewModel.allCriticalPermissionsGranted.value &&
-            mainViewModel.monitoringEnabled.value
+        runCatching {
+            mainViewModel.refreshPermissions()
+            if (!mainViewModel.isFirstRun.value &&
+                mainViewModel.allCriticalPermissionsGranted.value &&
+                mainViewModel.monitoringEnabled.value
+            ) {
+                AppMonitorService.start(this)
+            }
+        }.onFailure { Log.e(TAG, "onResume", it) }
+    }
+}
+
+@Composable
+fun CrashReportScreen(report: String, onDismiss: () -> Unit) {
+    val scroll = rememberScrollState()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "O app fechou na última vez",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "Copie o texto abaixo e envie para o desenvolvedor:",
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SelectionContainer(modifier = Modifier.weight(1f)) {
+            Text(
+                text = report,
+                fontSize = 11.sp,
+                modifier = Modifier.verticalScroll(scroll)
+            )
+        }
+        Button(
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            AppMonitorService.start(this)
+            Text("Limpar erro e continuar")
         }
     }
 }

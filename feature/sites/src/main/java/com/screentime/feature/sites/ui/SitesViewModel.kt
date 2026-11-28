@@ -8,6 +8,7 @@ import com.screentime.core.common.getTodayStartMillis
 import com.screentime.core.domain.model.BlockedSite
 import com.screentime.core.domain.model.SiteSchedule
 import com.screentime.core.domain.repository.SiteRepository
+import com.screentime.feature.sites.ui.SitePresets
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import android.content.Context
@@ -32,6 +33,9 @@ class SitesViewModel @Inject constructor(
     private val _showOnlyEnabled = MutableStateFlow(true)
     val showOnlyEnabled: StateFlow<Boolean> = _showOnlyEnabled
 
+    private val _selectedCategory = MutableStateFlow<String?>(null)
+    val selectedCategory: StateFlow<String?> = _selectedCategory
+
     private val _sitesWithData = MutableStateFlow<List<SiteWithData>>(emptyList())
     val sitesWithData: StateFlow<List<SiteWithData>> = _sitesWithData
 
@@ -54,6 +58,11 @@ class SitesViewModel @Inject constructor(
 
     fun setShowOnlyEnabled(show: Boolean) {
         _showOnlyEnabled.value = show
+        loadSitesWithData()
+    }
+
+    fun setSelectedCategory(category: String?) {
+        _selectedCategory.value = category
         loadSitesWithData()
     }
 
@@ -94,8 +103,12 @@ class SitesViewModel @Inject constructor(
                             allowedToday = siteAttempts.count { !it.wasBlocked }
                         )
                     }.filter { siteData ->
-                        _searchQuery.value.isBlank() ||
-                            siteData.site.domain.contains(_searchQuery.value, ignoreCase = true)
+                        (_searchQuery.value.isBlank() ||
+                            siteData.site.domain.contains(_searchQuery.value, ignoreCase = true)) &&
+                        (_selectedCategory.value == null ||
+                            SitePresets.CATEGORIES.firstOrNull { it.name == _selectedCategory.value }
+                                ?.sites
+                                ?.any { it.domain == siteData.site.domain } == true)
                     }
                 }.collect { list ->
                     _sitesWithData.value = list
