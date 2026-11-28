@@ -14,5 +14,4 @@ local.properties
 .capsule/
 *.jks
 *.keystore
-gradle.properties
 local.properties
