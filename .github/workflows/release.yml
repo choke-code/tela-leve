@@ -17,7 +17,7 @@ env:
 
 jobs:
   build-release:
-    name: Build Release APK/AAB
+    name: Build Debug APK for Release
     runs-on: ubuntu-latest
     timeout-minutes: 45
     
@@ -55,29 +55,12 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
       
-      - name: Import Keystore
-        id: keystore
-        uses: timheuer/base64-to-file@v1.2
-        with:
-          fileName: 'release.jks'
-          encodedString: ${{ secrets.KEYSTORE_BASE64 }}
-      
-      - name: Create local.properties
-        run: |
-          echo "storeFile=release.jks" > local.properties
-          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" >> local.properties
-          echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> local.properties
-          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> local.properties
-      
-      - name: Build Release APK
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
-      
-      - name: Build Release AAB
-        run: ./gradlew bundleRelease --no-daemon --stacktrace
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
       
       - name: Verify APK
         run: |
-          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           if [ -f "$APK_PATH" ]; then
             echo "APK size: $(du -h "$APK_PATH" | cut -f1)"
             echo "APK sha256: $(sha256sum "$APK_PATH" | cut -d' ' -f1)"
@@ -93,11 +76,10 @@ jobs:
           name: Release ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
           draft: false
-          prerelease: false
+          prerelease: true
           generate_release_notes: true
           files: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       
@@ -106,6 +88,5 @@ jobs:
         with:
           name: release-artifacts
           path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
