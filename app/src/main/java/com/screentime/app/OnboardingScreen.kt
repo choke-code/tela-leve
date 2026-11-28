@@ -61,10 +61,11 @@ fun OnboardingScreen(
     viewModel: MainViewModel,
     onComplete: () -> Unit
 ) {
-    val usageGranted = viewModel.usageAccessGranted.collectAsState(initial = false).value
-    val overlayGranted = viewModel.overlayGranted.collectAsState(initial = false).value
-    val batteryOptimized = viewModel.batteryOptimized.collectAsState(initial = true).value
-    val notificationsGranted = viewModel.notificationsGranted.collectAsState(initial = true).value
+    // Observe StateFlows properly - collectAsState returns State<T> that triggers recomposition
+    val usageGranted by viewModel.usageAccessGranted.collectAsStateWithLifecycle(initial = false)
+    val overlayGranted by viewModel.overlayGranted.collectAsStateWithLifecycle(initial = false)
+    val batteryOptimized by viewModel.batteryOptimized.collectAsStateWithLifecycle(initial = true)
+    val notificationsGranted by viewModel.notificationsGranted.collectAsStateWithLifecycle(initial = true)
 
     val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
