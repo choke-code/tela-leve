@@ -38,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleOwner
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,11 +64,12 @@ fun OnboardingScreen(
     viewModel: MainViewModel,
     onComplete: () -> Unit
 ) {
-    // Observe StateFlows properly - collectAsState returns State<T> that triggers recomposition
-    val usageGranted by viewModel.usageAccessGranted.collectAsStateWithLifecycle(initial = false)
-    val overlayGranted by viewModel.overlayGranted.collectAsStateWithLifecycle(initial = false)
-    val batteryOptimized by viewModel.batteryOptimized.collectAsStateWithLifecycle(initial = true)
-    val notificationsGranted by viewModel.notificationsGranted.collectAsStateWithLifecycle(initial = true)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Observe StateFlows properly - collectAsStateWithLifecycle returns State<T> that triggers recomposition
+    val usageGranted by viewModel.usageAccessGranted.collectAsStateWithLifecycle(lifecycleOwner, initial = false)
+    val overlayGranted by viewModel.overlayGranted.collectAsStateWithLifecycle(lifecycleOwner, initial = false)
+    val batteryOptimized by viewModel.batteryOptimized.collectAsStateWithLifecycle(lifecycleOwner, initial = true)
+    val notificationsGranted by viewModel.notificationsGranted.collectAsStateWithLifecycle(lifecycleOwner, initial = true)
 
     val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
