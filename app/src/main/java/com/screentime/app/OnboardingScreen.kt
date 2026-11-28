@@ -74,6 +74,11 @@ fun OnboardingScreen(
 
     val allGranted = usageGranted && overlayGranted && !batteryOptimized && notificationsGranted
 
+    // Auto-refresh permissions when this screen becomes visible (e.g., returning from Settings)
+    androidx.compose.runtime.LaunchedEffect(true) {
+        viewModel.refreshPermissions()
+    }
+
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
