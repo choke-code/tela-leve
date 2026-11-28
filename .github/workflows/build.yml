@@ -41,11 +41,11 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
       - name: Build with Gradle
-        run: |
-          export GRADLE_HOME=/opt/gradle/gradle-8.8
-          export PATH=$GRADLE_HOME/bin:$PATH
-          gradle assembleDebug --console=plain --no-daemon
+        run: ./gradlew assembleDebug --console=plain --no-daemon
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
