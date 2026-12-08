@@ -1,5 +1,6 @@
 package com.screentime.app
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -143,7 +144,29 @@ class MainActivity : ComponentActivity() {
             ) {
                 AppMonitorService.start(this)
             }
+            ensureVpnRunning()
         }.onFailure { Log.e(TAG, "onResume", it) }
+    }
+
+    /**
+     * Se o usuario ja ligou o filtro DNS uma vez, a VPN local volta sozinha
+     * ao abrir o app (e no boot, via BootReceiver). Assim o bloqueio de sites
+     * fica "configura e esquece": nao precisa religar a cada uso.
+     */
+    private fun ensureVpnRunning() {
+        val prefs = getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE)
+        if (!prefs.getBoolean("vpn_enabled", false)) return
+        // Permissao de VPN concedida? (prepare() == null significa sim)
+        if (android.net.VpnService.prepare(this) != null) return
+        runCatching {
+            androidx.core.content.ContextCompat.startForegroundService(
+                this,
+                Intent().setClassName(
+                    this,
+                    "com.screentime.feature.sites.service.DnsVpnService"
+                )
+            )
+        }.onFailure { Log.e(TAG, "Falha ao reiniciar VPN", it) }
     }
 }
 
