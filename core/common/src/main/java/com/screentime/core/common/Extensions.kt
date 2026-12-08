@@ -1,5 +1,6 @@
 package com.screentime.core.common
 
+import android.annotation.SuppressLint
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -60,6 +61,23 @@ fun Context.openBatteryOptimizationSettings() {
     val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     startActivity(intent)
+}
+
+/**
+ * Pede ao sistema, num unico dialogo, para remover o app da otimizacao de
+ * bateria. E o caminho que realmente muda o resultado de
+ * [isBatteryOptimizationIgnored] -- diferente da lista "Apps que nunca dormem"
+ * da Samsung, que e uma camada extra e nao altera esse estado.
+ */
+@SuppressLint("BatteryLife")
+fun Context.requestIgnoreBatteryOptimizations() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val intent = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:$packageName")
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { startActivity(intent) }
+        .onFailure { openBatteryOptimizationSettings() }
 }
 
 fun Context.openSamsungNeverSleepingSettings() {

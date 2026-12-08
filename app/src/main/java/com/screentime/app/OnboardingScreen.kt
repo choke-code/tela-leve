@@ -109,11 +109,11 @@ fun OnboardingScreen(
             PermissionSpec(
                 icon = Icons.Filled.BatteryAlert,
                 title = "Funcionar em segundo plano",
-                description = "Samsung: permita em \"Apps que nunca dormem\".",
+                description = "Permita que o sistema nao encerre o app.",
                 granted = !batteryOptimized,
                 critical = true
             ) {
-                viewModel.openSamsungNeverSleepingSettings()
+                viewModel.requestIgnoreBatteryOptimizations()
             }
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

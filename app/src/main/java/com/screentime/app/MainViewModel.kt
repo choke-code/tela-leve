@@ -21,6 +21,7 @@ import com.screentime.core.common.openBatteryOptimizationSettings
 import com.screentime.core.common.openOverlaySettings
 import com.screentime.core.common.openSamsungNeverSleepingSettings
 import com.screentime.core.common.openUsageAccessSettings
+import com.screentime.core.common.requestIgnoreBatteryOptimizations
 import com.screentime.core.data.SettingsRepository
 import com.screentime.core.domain.repository.AppRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,6 +101,7 @@ class MainViewModel @Inject constructor(
     fun openUsageAccessSettings() = context.openUsageAccessSettings()
     fun openOverlaySettings() = context.openOverlaySettings()
     fun openBatteryOptimizationSettings() = context.openBatteryOptimizationSettings()
+    fun requestIgnoreBatteryOptimizations() = context.requestIgnoreBatteryOptimizations()
     fun openSamsungNeverSleepingSettings() = context.openSamsungNeverSleepingSettings()
     fun openNotificationSettings() = context.startActivity(
         android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)

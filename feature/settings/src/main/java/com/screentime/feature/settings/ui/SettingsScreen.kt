@@ -183,18 +183,17 @@ fun SettingsScreen(
                     )
                     GroupDivider()
                     PermissionRow(
-                        title = "Ignorar otimizacao de bateria",
-                        subtitle = "Manter o monitoramento vivo",
+                        title = "Bateria sem restricoes",
+                        subtitle = "Pedir ao sistema para nao pausar o app",
                         icon = Icons.Filled.BatteryAlert,
                         granted = !batteryOptimized,
-                        onClick = { viewModel.openBatteryOptimizationSettings() }
+                        onClick = { viewModel.requestIgnoreBatteryOptimizations() }
                     )
                     GroupDivider()
-                    PermissionRow(
+                    SettingsItem(
                         title = "Samsung: nunca dormir",
-                        subtitle = "Impedir que o sistema encerre o app",
+                        subtitle = "Opcional, reforca a protecao no One UI",
                         icon = Icons.Filled.BedtimeOff,
-                        granted = !batteryOptimized,
                         onClick = { viewModel.openSamsungNeverSleepingSettings() }
                     )
                     GroupDivider()
