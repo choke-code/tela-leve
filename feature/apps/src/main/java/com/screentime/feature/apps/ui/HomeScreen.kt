@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -98,7 +99,12 @@ fun HomeScreen(
         }
     }
     val today = remember {
-        SimpleDateFormat("EEEE, d 'de' MMMM", Locale.getDefault()).format(Date())
+        SimpleDateFormat("EEEE, d 'de' MMMM", Locale("pt", "BR")).format(Date())
+    }
+    // O proprio app nunca aparece no ranking de uso.
+    val ownPackage = LocalContext.current.packageName
+    val displayApps = remember(appsWithLimits, ownPackage) {
+        appsWithLimits.filterNot { it.usage.packageName == ownPackage }
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -177,7 +183,7 @@ fun HomeScreen(
 
                 when {
                     isLoading -> item { LoadingIndicator("Lendo seu dia...") }
-                    appsWithLimits.isEmpty() -> item {
+                    displayApps.isEmpty() -> item {
                         if (monitoringEnabled && allPermissionsGranted) {
                             EmptyState(
                                 icon = Icons.Filled.TimerOff,
@@ -192,7 +198,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                    else -> items(appsWithLimits.take(5), key = { it.usage.packageName }) { appUsage ->
+                    else -> items(displayApps.take(5), key = { it.usage.packageName }) { appUsage ->
                         HomeAppRow(
                             appUsage = appUsage,
                             onClick = {
