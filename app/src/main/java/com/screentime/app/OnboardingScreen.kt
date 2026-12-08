@@ -1,309 +1,409 @@
 package com.screentime.app
 
-import androidx.compose.material3.MaterialTheme
+import android.Manifest
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.screentime.core.common.Constants
-import com.screentime.core.common.canDrawOverlays
-import com.screentime.core.common.isBatteryOptimizationIgnored
-import com.screentime.core.common.isUsageStatsPermissionGranted
-import com.screentime.core.ui.theme.BrandColors
-import com.screentime.core.ui.theme.ScreenTimeTheme
-import com.screentime.core.ui.component.SectionHeader
-import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.screentime.core.ui.component.TonalIcon
+import com.screentime.core.ui.theme.LeveMotion
 
+/**
+ * Configuracao inicial.
+ *
+ * Layout: conteudo rolavel (LazyColumn) + CTA fixo no rodape (Scaffold
+ * bottomBar). Isso garante que o botao "Comecar" fique sempre visivel e
+ * clicavel em telas pequenas (ex.: Galaxy A17), mesmo com notch e barra
+ * de navegacao -- o conteudo rola por tras do rodape.
+ */
 @Composable
 fun OnboardingScreen(
     viewModel: MainViewModel,
     onComplete: () -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    // Observe StateFlows properly - collectAsStateWithLifecycle returns State<T> that triggers recomposition
     val usageGranted by viewModel.usageAccessGranted.collectAsStateWithLifecycle(lifecycleOwner)
     val overlayGranted by viewModel.overlayGranted.collectAsStateWithLifecycle(lifecycleOwner)
     val batteryOptimized by viewModel.batteryOptimized.collectAsStateWithLifecycle(lifecycleOwner)
     val notificationsGranted by viewModel.notificationsGranted.collectAsStateWithLifecycle(lifecycleOwner)
 
-    val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) {
-        viewModel.refreshPermissions()
-    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { viewModel.refreshPermissions() }
 
-    val allGranted = usageGranted && overlayGranted && !batteryOptimized && notificationsGranted
-
-    // Auto-refresh permissions when this screen becomes visible (e.g., returning from Settings)
-    androidx.compose.runtime.LaunchedEffect(true) {
-        viewModel.refreshPermissions()
-    }
-
-    val scrollState = rememberScrollState()
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Header
-        Column(
-            modifier = Modifier.padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // VectorDrawable (nao o adaptive-icon do mipmap, que crasha no
-            // painterResource do Compose).
-            androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_splash_animated),
-                contentDescription = null,
-                modifier = Modifier.size(80.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-            )
-            androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(24.dp))
-            Text(
-                text = "Configuração Inicial",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-            androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(8.dp))
-            Text(
-                text = "Para funcionar corretamente, o app precisa de algumas permissões. Toque em cada uma para conceder.",
-                fontSize = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-        }
-
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(32.dp))
-
-        // Permission Cards
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            PermissionCard(
+    val permissionItems = buildList {
+        add(
+            PermissionSpec(
                 icon = Icons.Filled.Visibility,
                 title = "Acesso aos dados de uso",
-                description = "Necessário para monitorar tempo de uso dos apps",
-                granted = usageGranted,
-                onClick = { viewModel.openUsageAccessSettings() }
-            )
-
-            PermissionCard(
+                description = "Para medir quanto tempo cada app fica aberto.",
+                granted = usageGranted
+            ) {
+                viewModel.openUsageAccessSettings()
+            }
+        )
+        add(
+            PermissionSpec(
                 icon = Icons.Filled.Layers,
                 title = "Exibir sobre outros apps",
-                description = "Necessário para mostrar tela de bloqueio quando limite atingido",
-                granted = overlayGranted,
-                onClick = { viewModel.openOverlaySettings() }
-            )
-
-            PermissionCard(
+                description = "Para mostrar a tela de bloqueio quando o limite termina.",
+                granted = overlayGranted
+            ) {
+                viewModel.openOverlaySettings()
+            }
+        )
+        add(
+            PermissionSpec(
                 icon = Icons.Filled.BatteryAlert,
-                title = "Ignorar otimização de bateria",
-                description = "Necessário para monitorar em segundo plano (Samsung: 'Apps que nunca dormem')",
+                title = "Funcionar em segundo plano",
+                description = "Samsung: permita em \"Apps que nunca dormem\".",
                 granted = !batteryOptimized,
-                onClick = { viewModel.openSamsungNeverSleepingSettings() },
-                isWarning = true
-            )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                PermissionCard(
+                critical = true
+            ) {
+                viewModel.openSamsungNeverSleepingSettings()
+            }
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            add(
+                PermissionSpec(
                     icon = Icons.Filled.Notifications,
-                    title = "Notificações",
-                    description = "Para alertas quando limites forem atingidos",
-                    granted = notificationsGranted,
-                    onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notificationPermissionLauncher.launch(
-                                android.Manifest.permission.POST_NOTIFICATIONS
-                            )
-                        } else {
-                            viewModel.openNotificationSettings()
-                        }
+                    title = "Notificacoes",
+                    description = "Avisos discretos quando um limite esta perto do fim.",
+                    granted = notificationsGranted
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            )
+        }
+    }
+
+    val total = permissionItems.size
+    val grantedCount = permissionItems.count { it.granted }
+    val allGranted = grantedCount == total
+    val progress by animateFloatAsState(
+        targetValue = grantedCount.toFloat() / total,
+        animationSpec = LeveMotion.spatial,
+        label = "onboardingProgress"
+    )
+
+    LaunchedEffect(Unit) { viewModel.refreshPermissions() }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            OnboardingFooter(
+                allGranted = allGranted,
+                remaining = total - grantedCount,
+                onContinue = {
+                    if (allGranted) {
+                        viewModel.completeFirstRun()
+                        onComplete()
+                    } else {
+                        viewModel.refreshPermissions()
                     }
-                )
+                }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { OnboardingHero() }
+
+            item {
+                ProgressBlock(granted = grantedCount, total = total, progress = progress)
+            }
+
+            items(permissionItems.size) { index ->
+                val item = permissionItems[index]
+                PermissionCard(item = item)
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Tudo fica no seu aparelho. Nada e enviado para fora.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
+    }
+}
 
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(32.dp))
+private data class PermissionSpec(
+    val icon: ImageVector,
+    val title: String,
+    val description: String,
+    val granted: Boolean,
+    val critical: Boolean = false,
+    val onClick: () -> Unit
+)
 
-        // Continue button
-        Button(
-            onClick = {
-                if (allGranted) {
-                    viewModel.completeFirstRun()
-                    onComplete()
-                } else {
-                    viewModel.refreshPermissions()
-                }
-            },
-            enabled = allGranted,
+@Composable
+private fun OnboardingHero() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .height(56.dp)
+                .size(96.dp)
+                .clip(RoundedCornerShape(30.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = if (allGranted) "Continuar" else "Conceda todas as permissões acima",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium
+            Image(
+                painter = painterResource(R.drawable.ic_splash_animated),
+                contentDescription = null,
+                modifier = Modifier.size(64.dp)
             )
         }
-
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(16.dp))
-
+        Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = "Todas as permissões são locais. Seus dados nunca saem do dispositivo.",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 24.dp)
+            text = "Bem-vindo ao ${stringResource(R.string.app_name)}",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Um jeito calmo de cuidar do seu tempo de tela. Conceda as permissoes abaixo para comecar.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 8.dp)
         )
     }
 }
 
 @Composable
-fun PermissionCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    description: String,
-    granted: Boolean,
-    onClick: () -> Unit,
-    isWarning: Boolean = false
-) {
-    val colors = MaterialTheme.colorScheme
-
-    // onClick is only valid when not granted
-    val effectiveOnClick: () -> Unit = if (granted) ({}) else onClick
-
-    Card(
+private fun ProgressBlock(granted: Int, total: Int, progress: Float) {
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (granted) MaterialTheme.colorScheme.surface.copy(alpha = 0.1f)
-                else if (isWarning) MaterialTheme.colorScheme.error.copy(alpha = 0.1f)
-                else colors.surfaceVariant
-        ),
-        onClick = effectiveOnClick
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest
     ) {
-        androidx.compose.foundation.layout.Row(
-            modifier = Modifier.padding(16.dp),
+        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Configuracao",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "$granted de $total",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(CircleShape),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionCard(item: PermissionSpec) {
+    val colors = MaterialTheme.colorScheme
+    val scale by animateFloatAsState(
+        targetValue = if (item.granted) 1f else 0.6f,
+        animationSpec = LeveMotion.spatialFast,
+        label = "checkScale"
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(enabled = !item.granted) { item.onClick() },
+        color = colors.surfaceContainerLowest
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Icon container
-            Box(
-                modifier = Modifier.size(48.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                    .background(
-                        if (granted) MaterialTheme.colorScheme.surface.copy(alpha = 0.2f)
-                            else if (isWarning) MaterialTheme.colorScheme.error.copy(alpha = 0.2f)
-                            else colors.outlineVariant
-                    )
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (granted) MaterialTheme.colorScheme.onSurface
-                        else if (isWarning) MaterialTheme.colorScheme.error
-                        else colors.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .align(Alignment.Center)
-                )
-            }
-
-            androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(16.dp))
-
-            // Text content
+            TonalIcon(
+                icon = item.icon,
+                tint = if (item.granted) colors.primary
+                else if (item.critical) colors.secondary else colors.primary,
+                size = 46.dp
+            )
+            Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.onSurface
                 )
-                androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = description,
-                    fontSize = 14.sp,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 2
+                    text = item.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
                 )
             }
-
-            // Status / Action
-            if (granted) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = "Concedido",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp)
-                )
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.End
+            Spacer(modifier = Modifier.width(10.dp))
+            if (item.granted) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .scale(scale)
+                        .clip(CircleShape)
+                        .background(colors.primary),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (isWarning) "Crítico" else "Toque para conceder",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isWarning) MaterialTheme.colorScheme.error else colors.primary
-                    )
-                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(4.dp))
                     Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Concedido",
+                        tint = colors.onPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
+            } else {
+                TextButton(onClick = item.onClick) {
+                    Text(
+                        text = if (item.critical) "Ajustar" else "Conceder",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingFooter(
+    allGranted: Boolean,
+    remaining: Int,
+    onContinue: () -> Unit
+) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp)
+        ) {
+            if (!allGranted) {
+                Text(
+                    text = if (remaining == 1) "Falta 1 permissao para comecar"
+                    else "Faltam $remaining permissoes para comecar",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    textAlign = TextAlign.Center
+                )
+            }
+            Button(
+                onClick = onContinue,
+                enabled = allGranted,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            ) {
+                Text(
+                    text = if (allGranted) "Comecar" else "Conceda as permissoes",
+                    fontSize = 16.sp,
+                    style = MaterialTheme.typography.titleSmall
+                )
             }
         }
     }

@@ -12,10 +12,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,15 +37,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.screentime.core.common.Constants
+import com.screentime.core.common.formatDateTime
 import com.screentime.core.data.SettingsRepository
 import com.screentime.core.ui.theme.ScreenTimeTheme
 import com.screentime.feature.apps.ui.AppDetailScreen
@@ -137,17 +153,16 @@ fun CrashReportScreen(report: String, onDismiss: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "O app fechou na última vez",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
+            text = "O app fechou na ultima vez",
+            style = MaterialTheme.typography.headlineSmall
         )
         Text(
             text = "Copie o texto abaixo e envie para o desenvolvedor:",
-            fontSize = 14.sp,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         SelectionContainer(modifier = Modifier.weight(1f)) {
@@ -159,12 +174,29 @@ fun CrashReportScreen(report: String, onDismiss: () -> Unit) {
         }
         Button(
             onClick = onDismiss,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp)
         ) {
             Text("Limpar erro e continuar")
         }
     }
 }
+
+private data class NavItem(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+private val mainNavItems = listOf(
+    NavItem("home", "Inicio", Icons.Rounded.Home),
+    NavItem("apps", "Apps", Icons.Rounded.GridView),
+    NavItem("sites", "Sites", Icons.Rounded.Language),
+    NavItem("statistics", "Estatisticas", Icons.Rounded.Insights),
+    NavItem("settings", "Ajustes", Icons.Rounded.Settings)
+)
+
+private val topLevelRoutes = mainNavItems.map { it.route }.toSet()
 
 @Composable
 fun AppNavHost(mainViewModel: MainViewModel) {
@@ -173,46 +205,102 @@ fun AppNavHost(mainViewModel: MainViewModel) {
     val monitoringEnabled by mainViewModel.monitoringEnabled.collectAsStateWithLifecycle()
     val isFirstRun by mainViewModel.isFirstRun.collectAsStateWithLifecycle()
 
-    NavHost(navController = navController, startDestination = "home") {
-        composable("home") {
-            HomeScreen(
-                navController = navController,
-                isFirstRun = isFirstRun,
-                allPermissionsGranted = allPermissionsGranted,
-                monitoringEnabled = monitoringEnabled,
-                onOpenApps = { navController.navigate("apps") },
-                onOpenSites = { navController.navigate("sites") },
-                onOpenStatistics = { navController.navigate("statistics") },
-                onOpenSettings = { navController.navigate("settings") }
-            )
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (currentRoute in topLevelRoutes) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    mainNavItems.forEach { item ->
+                        val selected = currentRoute == item.route
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                if (!selected) {
+                                    navController.navigate(item.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.label
+                                )
+                            },
+                            label = {
+                                Text(
+                                    item.label,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
+                }
+            }
         }
-        composable("apps") {
-            AppsScreen(navController = navController)
-        }
-        composable("sites") {
-            SitesScreen(navController = navController)
-        }
-        composable("statistics") {
-            StatisticsScreen(navController = navController)
-        }
-        composable("settings") {
-            SettingsScreen(navController = navController)
-        }
-        composable("app_detail/{packageName}") {
-            val packageName = it.arguments?.getString("packageName") ?: ""
-            AppDetailScreen(navController = navController, packageName = packageName)
-        }
-        composable("weekly_schedule/{packageName}") {
-            val packageName = it.arguments?.getString("packageName") ?: ""
-            WeeklyScheduleScreen(navController = navController, packageName = packageName)
-        }
-        composable("site_detail/{domain}") {
-            val domain = it.arguments?.getString("domain") ?: ""
-            SiteDetailScreen(navController = navController, domain = domain)
-        }
-        composable("site_schedule/{domain}") {
-            val domain = it.arguments?.getString("domain") ?: ""
-            SiteScheduleScreen(navController = navController, domain = domain)
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = "home",
+            modifier = Modifier.padding(innerPadding)
+        ) {
+            composable("home") {
+                HomeScreen(
+                    navController = navController,
+                    isFirstRun = isFirstRun,
+                    allPermissionsGranted = allPermissionsGranted,
+                    monitoringEnabled = monitoringEnabled,
+                    onOpenApps = { navController.navigate("apps") },
+                    onOpenSites = { navController.navigate("sites") },
+                    onOpenStatistics = { navController.navigate("statistics") },
+                    onOpenSettings = { navController.navigate("settings") }
+                )
+            }
+            composable("apps") {
+                AppsScreen(navController = navController)
+            }
+            composable("sites") {
+                SitesScreen(navController = navController)
+            }
+            composable("statistics") {
+                StatisticsScreen(navController = navController)
+            }
+            composable("settings") {
+                SettingsScreen(navController = navController)
+            }
+            composable("app_detail/{packageName}") {
+                val packageName = it.arguments?.getString("packageName") ?: ""
+                AppDetailScreen(navController = navController, packageName = packageName)
+            }
+            composable("weekly_schedule/{packageName}") {
+                val packageName = it.arguments?.getString("packageName") ?: ""
+                WeeklyScheduleScreen(navController = navController, packageName = packageName)
+            }
+            composable("site_detail/{domain}") {
+                val domain = it.arguments?.getString("domain") ?: ""
+                SiteDetailScreen(navController = navController, domain = domain)
+            }
+            composable("site_schedule/{domain}") {
+                val domain = it.arguments?.getString("domain") ?: ""
+                SiteScheduleScreen(navController = navController, domain = domain)
+            }
         }
     }
 }

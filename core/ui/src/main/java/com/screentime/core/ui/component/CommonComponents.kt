@@ -1,5 +1,7 @@
 package com.screentime.core.ui.component
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,26 +17,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SelectableChipColors
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,10 +46,141 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.screentime.core.common.formatDurationShort
 import com.screentime.core.ui.theme.BrandColors
+import com.screentime.core.ui.theme.LeveMotion
+
+/* ------------------------------------------------------------------------- */
+/* Cabecalho editorial de tela (substitui TopAppBar nos niveis superiores)    */
+/* ------------------------------------------------------------------------- */
+
+@Composable
+fun LeveHeader(
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (subtitle != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+/** Pilula de status compacta (VPN ativa/inativa, contadores). */
+@Composable
+fun StatusPill(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = color.copy(alpha = 0.12f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = color
+            )
+        }
+    }
+}
+
+/** Placa de icone tonal -- o "squircle" suave do One UI. */
+@Composable
+fun TonalIcon(
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.32f))
+            .background(tint.copy(alpha = 0.13f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(size * 0.52f)
+        )
+    }
+}
+
+/** Container agrupado estilo One UI (uma secao, varias linhas). */
+@Composable
+fun SettingsGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 4.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun GroupDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 68.dp, end = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    )
+}
+
+/* ------------------------------------------------------------------------- */
+/* AppCard -- linha de app redesenhada                                        */
+/* ------------------------------------------------------------------------- */
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -61,98 +196,112 @@ fun AppCard(
     onLongClick: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
-    val progress = if (limitMillis > 0) (usageMillis.toFloat() / limitMillis).coerceIn(0f, 1f) else 0f
-    val isOverLimit = usageMillis >= limitMillis && limitMillis > 0
+    val hasLimit = limitMillis > 0
+    val targetProgress = if (hasLimit) (usageMillis.toFloat() / limitMillis).coerceIn(0f, 1f) else 0f
+    val progress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = LeveMotion.spatialSlow,
+        label = "appProgress"
+    )
+    val isOverLimit = usageMillis >= limitMillis && hasLimit
+    val accent = when {
+        isBlocked || isOverLimit -> colors.error
+        progress > 0.8f -> colors.secondary
+        else -> colors.primary
+    }
 
-    Card(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(MaterialTheme.shapes.large)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isBlocked) colors.errorContainer else colors.surfaceVariant,
-            contentColor = if (isBlocked) colors.onErrorContainer else colors.onSurfaceVariant
-        )
+        color = if (isBlocked) colors.errorContainer.copy(alpha = 0.55f)
+        else colors.surfaceContainerLowest
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(
-                packageName = packageName,
-                size = 48.dp,
-                cornerRadius = 10.dp
-            )
+            AppIcon(packageName = packageName, size = 46.dp, cornerRadius = 14.dp)
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isBlocked) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Filled.Block,
+                            contentDescription = "Bloqueado",
+                            tint = colors.error,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                if (hasLimit) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(colors.outlineVariant)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainerHigh)
                     ) {
-                        if (limitMillis > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progress)
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(
-                                        when {
-                                            isOverLimit -> colors.error
-                                            progress > 0.8f -> BrandColors.Accent
-                                            else -> BrandColors.Green
-                                        }
-                                    )
-                            )
-                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                        )
                     }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
+                    Spacer(modifier = Modifier.height(5.dp))
                     Text(
-                        text = if (limitMillis > 0) {
-                            "${usageMillis.formatDurationShort()} / ${limitMillis.formatDurationShort()}"
-                        } else {
-                            usageMillis.formatDurationShort()
-                        },
-                        fontSize = 12.sp,
-                        color = colors.onSurfaceVariant.copy(alpha = 0.8f)
+                        text = "${usageMillis.formatDurationShort()} de ${limitMillis.formatDurationShort()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        text = if (usageMillis > 0) "Usado hoje: ${usageMillis.formatDurationShort()}" else "Sem limite definido",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant
                     )
                 }
             }
 
-            if (isBlocked) {
-                Icon(
-                    imageVector = Icons.Filled.Block,
-                    contentDescription = "Bloqueado",
-                    tint = colors.error,
-                    modifier = Modifier.size(24.dp)
-                )
-            } else if (isOverLimit) {
-                Icon(
-                    imageVector = Icons.Filled.Warning,
-                    contentDescription = "Limite excedido",
-                    tint = BrandColors.Accent,
-                    modifier = Modifier.size(24.dp)
-                )
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                if (hasLimit) {
+                    Text(
+                        text = "${(progress * 100).toInt()}%",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = accent
+                    )
+                } else {
+                    Text(
+                        text = usageMillis.formatDurationShort(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
             }
         }
     }
 }
+
+/* ------------------------------------------------------------------------- */
+/* StatCard -- numero grande com placa de icone                               */
+/* ------------------------------------------------------------------------- */
 
 @Composable
 fun StatCard(
@@ -161,8 +310,8 @@ fun StatCard(
     value: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    iconColor: Color = BrandColors.Green,
-    color: Color = iconColor,
+    iconColor: Color = MaterialTheme.colorScheme.primary,
+    color: Color = MaterialTheme.colorScheme.onSurface,
     onClick: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
@@ -170,58 +319,51 @@ fun StatCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
-        colors = CardDefaults.cardColors(
-            containerColor = colors.surface,
-            contentColor = colors.onSurface
-        )
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLowest)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.Start
+                .padding(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
                 Text(
                     text = title,
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                icon?.let {
-                    Icon(
-                        imageVector = it,
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(22.dp)
-                    )
+                if (icon != null) {
+                    TonalIcon(icon = icon, tint = iconColor, size = 34.dp)
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = value,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.5).sp,
                 color = color,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
 
             subtitle?.let {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = it,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -230,6 +372,10 @@ fun StatCard(
         }
     }
 }
+
+/* ------------------------------------------------------------------------- */
+/* Estados                                                                    */
+/* ------------------------------------------------------------------------- */
 
 @Composable
 fun EmptyState(
@@ -243,41 +389,112 @@ fun EmptyState(
     val colors = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(32.dp),
+        modifier = modifier.padding(horizontal = 28.dp, vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.onSurfaceVariant.copy(alpha = 0.5f),
-            modifier = Modifier.size(64.dp)
-        )
-        Spacer(modifier = Modifier.height(16.dp))
+        Box(
+            modifier = Modifier
+                .size(76.dp)
+                .clip(CircleShape)
+                .background(colors.primaryContainer.copy(alpha = 0.7f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(34.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(18.dp))
         Text(
             text = title,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleLarge,
             color = colors.onSurface,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = message,
-            fontSize = 14.sp,
+            style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
         if (actionText != null && onAction != null) {
-            Spacer(modifier = Modifier.height(24.dp))
-            Button(onClick = onAction) {
+            Spacer(modifier = Modifier.height(20.dp))
+            Button(onClick = onAction, shape = CircleShape) {
                 Text(actionText)
             }
         }
     }
 }
+
+@Composable
+fun LoadingIndicator(message: String = "Carregando...") {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        CircularProgressIndicator(
+            color = MaterialTheme.colorScheme.primary,
+            strokeWidth = 3.dp,
+            modifier = Modifier.size(38.dp)
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+fun ErrorState(message: String, onRetry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(76.dp)
+                .clip(CircleShape)
+                .background(colors.errorContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.ErrorOutline,
+                contentDescription = null,
+                tint = colors.error,
+                modifier = Modifier.size(34.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Algo saiu do ritmo", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+        Button(onClick = onRetry, shape = CircleShape) {
+            Text("Tentar novamente")
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Secoes, chips e itens de ajuste                                            */
+/* ------------------------------------------------------------------------- */
 
 @Composable
 fun SectionHeader(
@@ -293,28 +510,32 @@ fun SectionHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge,
                 color = colors.onSurface
             )
             if (subtitle != null) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
             }
         }
         if (actionText != null && action != null) {
             TextButton(onClick = action) {
-                Text(actionText, fontWeight = FontWeight.Medium)
+                Text(
+                    text = actionText,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.primary
+                )
             }
         }
     }
@@ -323,73 +544,9 @@ fun SectionHeader(
 @Composable
 fun SectionDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant
+        modifier = Modifier.padding(vertical = 4.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     )
-}
-
-@Composable
-fun LoadingIndicator(message: String = "Carregando...") {
-    val colors = MaterialTheme.colorScheme
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        CircularProgressIndicator(
-            color = BrandColors.Green,
-            modifier = Modifier.size(48.dp)
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = message,
-            fontSize = 14.sp,
-            color = colors.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-fun ErrorState(
-    message: String,
-    onRetry: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            imageVector = Icons.Filled.ErrorOutline,
-            contentDescription = null,
-            tint = colors.error,
-            modifier = Modifier.size(64.dp)
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "Erro",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Medium,
-            color = colors.onSurface
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = message,
-            fontSize = 14.sp,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Button(onClick = onRetry) {
-            Text("Tentar novamente")
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -405,13 +562,22 @@ fun FilterChip(
     androidx.compose.material3.FilterChip(
         selected = selected,
         onClick = onClick,
-        leadingIcon = icon?.let { { Icon(it, contentDescription = null) } },
-        label = { Text(text) },
+        shape = CircleShape,
+        leadingIcon = icon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp)) } },
+        label = { Text(text, style = MaterialTheme.typography.labelMedium) },
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = colors.surfaceVariant,
-            selectedContainerColor = BrandColors.Green.copy(alpha = 0.2f),
+            containerColor = colors.surfaceContainerLowest,
+            selectedContainerColor = colors.primary,
             labelColor = colors.onSurfaceVariant,
-            selectedLabelColor = BrandColors.Green
+            selectedLabelColor = colors.onPrimary,
+            iconColor = colors.onSurfaceVariant,
+            selectedLeadingIconColor = colors.onPrimary
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = colors.outlineVariant,
+            selectedBorderColor = colors.primary
         )
     )
 }
@@ -430,29 +596,24 @@ fun SettingsItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = onClick != null) { onClick?.invoke() }
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         icon?.let {
-            Icon(
-                imageVector = it,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(16.dp))
+            TonalIcon(icon = it, tint = colors.primary, size = 38.dp)
+            Spacer(modifier = Modifier.width(14.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleSmall,
                 color = colors.onSurface
             )
             if (subtitle != null) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
             }
@@ -460,9 +621,16 @@ fun SettingsItem(
         if (value != null) {
             Text(
                 text = value,
-                fontSize = 14.sp,
-                color = colors.primary,
-                fontWeight = FontWeight.Medium
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.primary
+            )
+        }
+        if (onClick != null && value == null) {
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -481,33 +649,74 @@ fun SwitchItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         icon?.let {
-            Icon(
-                imageVector = it,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(16.dp))
+            TonalIcon(icon = it, tint = colors.primary, size = 38.dp)
+            Spacer(modifier = Modifier.width(14.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleSmall,
                 color = colors.onSurface
             )
             if (subtitle != null) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
             }
         }
+        Spacer(modifier = Modifier.width(10.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** Cartao de aviso tom suave (permissoes, VPN, erros leves). */
+@Composable
+fun NoticeCard(
+    icon: ImageVector,
+    title: String,
+    message: String,
+    tint: Color = BrandColors.Accent,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = tint.copy(alpha = 0.12f)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TonalIcon(icon = icon, tint = tint, size = 40.dp)
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f).animateContentSize()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (actionText != null && onAction != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                TextButton(onClick = onAction) {
+                    Text(actionText, style = MaterialTheme.typography.labelMedium, color = tint)
+                }
+            }
+        }
     }
 }

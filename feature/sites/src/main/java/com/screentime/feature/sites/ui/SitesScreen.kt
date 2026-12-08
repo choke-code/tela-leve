@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,18 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Article
-import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Web
@@ -49,8 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,10 +63,13 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.screentime.core.ui.component.EmptyState
+import com.screentime.core.ui.component.LeveHeader
 import com.screentime.core.ui.component.LoadingIndicator
+import com.screentime.core.ui.component.NoticeCard
+import com.screentime.core.ui.component.StatusPill
+import com.screentime.core.ui.component.TonalIcon
 import com.screentime.core.ui.theme.BrandColors
 import com.screentime.feature.sites.service.DnsVpnService
-import java.util.Locale
 
 @Composable
 fun SitesScreen(
@@ -106,78 +105,55 @@ fun SitesScreen(
         }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize()) {
-            @OptIn(ExperimentalMaterial3Api::class)
-            TopAppBar(
-                title = { Text("Sites bloqueados", fontWeight = FontWeight.Medium) },
-                actions = {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Indicador de status da VPN
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (vpnActive) BrandColors.Green else BrandColors.Accent)
+            LeveHeader(
+                title = "Sites",
+                subtitle = "Bloqueio por DNS local, sem sair do aparelho",
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StatusPill(
+                            text = if (vpnActive) "VPN ativa" else "VPN parada",
+                            color = if (vpnActive) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.secondary
                         )
-                        Text(
-                            text = if (vpnActive) "VPN ativa" else "VPN inativa",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Spacer(modifier = Modifier.width(8.dp))
+                        CircleAction(
+                            icon = Icons.Filled.Add,
+                            description = "Adicionar site",
+                            onClick = { showAddDialog = true }
                         )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-
-            if (!vpnActive) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = BrandColors.Accent.copy(alpha = 0.1f)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("VPN inativa", fontWeight = FontWeight.Medium, color = BrandColors.Accent)
-                            Text(
-                                "O bloqueio de sites requer a VPN local ativa",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Button(onClick = { requestVpn() }) {
-                            Text("Ativar")
-                        }
                     }
                 }
-            }
+            )
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (!vpnActive) {
+                    NoticeCard(
+                        icon = Icons.Filled.Security,
+                        title = "VPN inativa",
+                        message = "O bloqueio de sites precisa da VPN local ligada.",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        actionText = "Ativar",
+                        onAction = { requestVpn() }
+                    )
+                }
+
                 TextField(
                     value = searchQuery,
                     onValueChange = { viewModel.setSearchQuery(it) },
-                    label = { Text("Buscar dominio...") },
+                    placeholder = {
+                        Text(
+                            text = "Buscar dominio",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.Search,
@@ -197,77 +173,69 @@ fun SitesScreen(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                // Chips de categoria para presets
-                if (searchQuery.isBlank() && sitesWithData.isEmpty()) {
-                    PresetCategoryChips(
-                        selectedCategory = selectedCategory,
-                        onCategoryClick = { category ->
-                            if (selectedCategory == category) {
-                                viewModel.setSelectedCategory(null)
-                            } else {
-                                viewModel.setSelectedCategory(category)
-                            }
-                        }
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                        cursorColor = MaterialTheme.colorScheme.primary
                     )
-                }
+                )
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
+                    StyledChip(
+                        text = "Apenas ativos",
                         selected = showOnlyEnabled,
-                        onClick = { viewModel.setShowOnlyEnabled(!showOnlyEnabled) },
-                        label = { Text("Apenas ativos") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (showOnlyEnabled) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                                contentDescription = null
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = BrandColors.Green.copy(alpha = 0.2f)
-                        )
+                        icon = if (showOnlyEnabled) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                        onClick = { viewModel.setShowOnlyEnabled(!showOnlyEnabled) }
                     )
+                    StyledChip(
+                        text = "Sugestoes",
+                        selected = false,
+                        icon = Icons.Filled.Language,
+                        onClick = { showPresetPicker = true }
+                    )
+                }
 
-                    Button(onClick = { showAddDialog = true }) {
-                        Icon(imageVector = Icons.Filled.Add, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Adicionar site")
-                    }
-
-                    if (sitesWithData.isEmpty() && searchQuery.isBlank()) {
-                        OutlinedButton(onClick = { showPresetPicker = true }) {
-                            Icon(Icons.Filled.Language, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Sugestões")
+                if (searchQuery.isBlank() && sitesWithData.isEmpty()) {
+                    PresetCategoryChips(
+                        selectedCategory = selectedCategory,
+                        onCategoryClick = { category ->
+                            viewModel.setSelectedCategory(
+                                if (selectedCategory == category) null else category
+                            )
                         }
-                    }
+                    )
                 }
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+
             if (isLoading) {
-                LoadingIndicator("Carregando...")
+                LoadingIndicator("Carregando sites...")
             } else if (sitesWithData.isEmpty()) {
                 EmptyState(
                     icon = Icons.Filled.Web,
                     title = if (searchQuery.isNotBlank()) "Nenhum site encontrado" else "Nenhum site bloqueado",
                     message = if (searchQuery.isNotBlank()) {
-                        "Tente outra busca"
+                        "Tente outra busca."
                     } else if (selectedCategory != null) {
-                        "Nenhum site desta categoria adicionado ainda"
+                        "Nada desta categoria adicionado ainda. Use as sugestoes."
                     } else {
-                        "Toque em 'Adicionar site' ou 'Sugestões' para começar"
+                        "Toque em + para adicionar, ou explore as sugestoes por categoria."
                     }
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(16.dp)
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp)
                 ) {
                     items(sitesWithData, key = { it.site.domain }) { siteData ->
                         SiteCard(
@@ -310,7 +278,56 @@ fun SitesScreen(
     }
 }
 
+@Composable
+private fun CircleAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StyledChip(
+    text: String,
+    selected: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = CircleShape,
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+        label = { Text(text, style = MaterialTheme.typography.labelMedium) },
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+        )
+    )
+}
+
 @Composable
 fun SiteCard(
     siteData: SitesViewModel.SiteWithData,
@@ -321,81 +338,72 @@ fun SiteCard(
     val isActive = siteData.isActiveToday
     val colors = MaterialTheme.colorScheme
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (site.isEnabled) {
-                if (isActive) BrandColors.Green.copy(alpha = 0.05f) else colors.surface
-            } else {
-                colors.surfaceVariant.copy(alpha = 0.5f)
-            }
-        ),
-        onClick = onClick
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick),
+        color = if (site.isEnabled) colors.surfaceContainerLowest
+        else colors.surfaceContainer
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            TonalIcon(
+                icon = Icons.Filled.Language,
+                tint = if (site.isEnabled) colors.primary else colors.onSurfaceVariant,
+                size = 42.dp
+            )
+            Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = site.domain,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (site.isEnabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.7f)
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (site.isEnabled) colors.onSurface
+                        else colors.onSurfaceVariant.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-
                     if (site.blockSubdomains) {
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "subdomínios",
-                            fontSize = 10.sp,
-                            color = BrandColors.Green,
+                            text = "sub",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.primary,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(BrandColors.Green.copy(alpha = 0.1f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary.copy(alpha = 0.1f))
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
                         )
                     }
                 }
-
+                Spacer(modifier = Modifier.height(3.dp))
                 val sched = siteData.todaySchedule
-                if (sched != null) {
+                Text(
+                    text = when {
+                        !site.isEnabled -> "Desativado"
+                        sched != null -> "Ativo hoje: ${sched.formattedTimeRange}"
+                        else -> "Sempre ativo"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        !site.isEnabled -> colors.onSurfaceVariant.copy(alpha = 0.7f)
+                        sched != null && isActive -> colors.primary
+                        else -> colors.onSurfaceVariant
+                    }
+                )
+                if (siteData.blockedToday > 0 || siteData.allowedToday > 0) {
                     Text(
-                        text = "Ativo hoje: ${sched.formattedTimeRange}",
-                        fontSize = 12.sp,
-                        color = BrandColors.Green
-                    )
-                } else if (site.isEnabled) {
-                    Text(
-                        text = "Sempre ativo",
-                        fontSize = 12.sp,
-                        color = colors.onSurfaceVariant
-                    )
-                } else {
-                    Text(
-                        text = "Desativado",
-                        fontSize = 12.sp,
+                        text = "Hoje: ${siteData.blockedToday} bloqueados · ${siteData.allowedToday} permitidos",
+                        style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant.copy(alpha = 0.7f)
                     )
                 }
-
-                if (siteData.blockedToday > 0 || siteData.allowedToday > 0) {
-                    Text(
-                        text = "Hoje: ${siteData.blockedToday} bloqueados, ${siteData.allowedToday} permitidos",
-                        fontSize = 11.sp,
-                        color = colors.onSurfaceVariant.copy(alpha = 0.6f)
-                    )
-                }
             }
-
-            Switch(
-                checked = site.isEnabled,
-                onCheckedChange = onToggle
-            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(checked = site.isEnabled, onCheckedChange = onToggle)
         }
     }
 }
@@ -410,25 +418,22 @@ fun PresetCategoryChips(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = "Categorias rápidas",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+            text = "Sugestoes por categoria",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         androidx.compose.foundation.lazy.LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(categories) { cat ->
                 FilterChip(
                     selected = selectedCategory == cat.name,
                     onClick = { onCategoryClick(cat.name) },
+                    shape = CircleShape,
                     label = {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -436,25 +441,24 @@ fun PresetCategoryChips(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(20.dp)
-                                    .background(Color(cat.color), RoundedCornerShape(10.dp)),
+                                    .size(18.dp)
+                                    .background(Color(cat.color), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                // Ícone simples usando primeira letra
                                 Text(
                                     text = cat.name.first().toString(),
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                             }
-                            Text(cat.name, fontSize = 13.sp)
+                            Text(cat.name, style = MaterialTheme.typography.labelMedium)
                         }
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(cat.color).copy(alpha = 0.2f),
+                        selectedContainerColor = Color(cat.color).copy(alpha = 0.18f),
                         selectedLabelColor = Color(cat.color),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
                     )
                 )
             }
@@ -471,20 +475,19 @@ fun PresetPickerDialog(
     onSearchChange: (String) -> Unit
 ) {
     val categories = SitePresets.CATEGORIES
-    val filteredSites = remember(searchQuery) {
-        SitePresets.search(searchQuery)
-    }
+    val filteredSites = remember(searchQuery) { SitePresets.search(searchQuery) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text("Adicionar site sugerido", fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(8.dp))
+                Text("Sugestoes", style = MaterialTheme.typography.titleLarge)
+                Spacer(modifier = Modifier.height(10.dp))
                 TextField(
                     value = searchQuery,
                     onValueChange = onSearchChange,
-                    label = { Text("Buscar sugestão...") },
+                    placeholder = { Text("Buscar sugestao", style = MaterialTheme.typography.bodySmall) },
                     leadingIcon = {
                         Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
@@ -496,41 +499,44 @@ fun PresetPickerDialog(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    )
                 )
             }
         },
         text = {
-            androidx.compose.foundation.layout.Column(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(400.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (searchQuery.isNotBlank()) {
-                    // Resultado da busca
-                    androidx.compose.foundation.lazy.LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(filteredSites) { site ->
                             PresetSiteRow(site = site, onAdd = onAdd)
                         }
                         if (filteredSites.isEmpty()) {
                             item {
                                 Text(
-                                    text = "Nenhuma sugestão encontrada",
-                                    fontSize = 14.sp,
+                                    text = "Nenhuma sugestao encontrada",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp)
                                 )
                             }
                         }
                     }
                 } else {
-                    // Lista por categorias
-                    androidx.compose.foundation.lazy.LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(categories) { cat ->
                             PresetCategorySection(category = cat, onAdd = onAdd)
                         }
@@ -539,7 +545,7 @@ fun PresetPickerDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) { Text("Fechar") }
+            Button(onClick = onDismiss, shape = CircleShape) { Text("Fechar") }
         }
     )
 }
@@ -552,13 +558,12 @@ fun PresetCategorySection(
 ) {
     val color = Color(category.color)
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = color.copy(alpha = 0.05f)
-        )
+        shape = MaterialTheme.shapes.large,
+        color = color.copy(alpha = 0.07f)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -570,58 +575,60 @@ fun PresetCategorySection(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .background(color, RoundedCornerShape(14.dp)),
+                            .size(26.dp)
+                            .background(color, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = category.name.first().toString(),
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                     }
-                    Text(category.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = color)
+                    Text(category.name, style = MaterialTheme.typography.titleSmall, color = color)
                 }
-                Text("${category.sites.size} sites", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "${category.sites.size} sites",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            androidx.compose.foundation.lazy.LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                items(category.sites) { site ->
-                    PresetSiteRow(site = site, onAdd = onAdd)
-                }
+            category.sites.forEach { site ->
+                PresetSiteRow(site = site, onAdd = onAdd)
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PresetSiteRow(
     site: SitePresets.PresetSite,
     onAdd: (String, Boolean) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.weight(1f)) {
+            Text(site.label, style = MaterialTheme.typography.titleSmall)
+            Text(
+                site.domain,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Button(
+            onClick = { onAdd(site.domain, site.blockSubdomains) },
+            shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(site.label, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(site.domain, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Button(onClick = { onAdd(site.domain, site.blockSubdomains) }) {
-                Text("Adicionar")
-            }
+            Text("Adicionar", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -636,13 +643,15 @@ fun AddSiteDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Adicionar site", fontWeight = FontWeight.Bold) },
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text("Adicionar site", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 TextField(
                     value = domain,
                     onValueChange = { domain = it },
-                    label = { Text("Dominio (ex: youtube.com)") },
+                    placeholder = { Text("youtube.com") },
+                    label = { Text("Dominio") },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.Language,
@@ -651,6 +660,7 @@ fun AddSiteDialog(
                         )
                     },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -659,25 +669,27 @@ fun AddSiteDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Bloquear subdomínios", modifier = Modifier.weight(1f))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Bloquear subdominios", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Inclui m., music. e outros",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Checkbox(checked = blockSubdomains, onCheckedChange = { blockSubdomains = it })
                 }
-
-                Text(
-                    text = "Bloquear subdomínios inclui m.youtube.com, music.youtube.com e outros.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         },
         confirmButton = {
             Button(
                 onClick = { onAdd(domain, blockSubdomains) },
-                enabled = domain.isNotBlank()
+                enabled = domain.isNotBlank(),
+                shape = CircleShape
             ) { Text("Adicionar") }
         },
         dismissButton = {
-            Button(onClick = onDismiss) { Text("Cancelar") }
+            OutlinedButton(onClick = onDismiss, shape = CircleShape) { Text("Cancelar") }
         }
     )
 }

@@ -1,28 +1,34 @@
 ﻿package com.screentime.feature.blocking.ui
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,16 +41,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.screentime.core.ui.theme.BrandColors
+import com.screentime.core.ui.theme.LeveMotion
 import com.screentime.core.ui.theme.ScreenTimeTheme
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class LockOverlayActivity : ComponentActivity() {
 
@@ -95,13 +102,19 @@ class LockOverlayActivity : ComponentActivity() {
     }
 }
 
+private val Ink = Color(0xFF0C100F)
+private val InkLift = Color(0xFF17231E)
+private val SoftWhite = Color(0xFFF2F6F3)
+private val Mint = Color(0xFF8FC9AE)
+
 @Composable
 fun LockOverlayContent(
     packageName: String,
     onGoHome: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     var showButton by remember { mutableStateOf(false) }
+
     val label = remember(packageName) {
         runCatching {
             val pm = context.packageManager
@@ -113,8 +126,7 @@ fun LockOverlayContent(
         runCatching {
             val pm = context.packageManager
             val info = pm.getApplicationInfo(packageName, 0)
-            val d: Drawable? = pm.getApplicationIcon(info.packageName)
-            if (d == null) return@runCatching null
+            val d = pm.getApplicationIcon(info.packageName)
             val w = d.intrinsicWidth.takeIf { it > 0 } ?: 144
             val h = d.intrinsicHeight.takeIf { it > 0 } ?: 144
             val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
@@ -125,75 +137,149 @@ fun LockOverlayContent(
         }.getOrNull()?.asImageBitmap()
     }
 
+    val entrance by animateFloatAsState(
+        targetValue = if (showButton) 1f else 0.92f,
+        animationSpec = LeveMotion.spatialSlow,
+        label = "lockEntrance"
+    )
+
     LaunchedEffect(Unit) {
-        delay(2500)
+        delay(1800)
         showButton = true
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF2121212))
+            .background(
+                Brush.verticalGradient(listOf(Ink, InkLift))
+            )
     ) {
+        // Halo suave de fundo, sem imagem.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(Mint.copy(alpha = 0.16f), Color.Transparent),
+                        radius = 900f
+                    )
+                )
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(32.dp),
+                .padding(horizontal = 32.dp, vertical = 48.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = label,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            if (iconBmp != null) {
-                Image(
-                    bitmap = iconBmp,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                )
-            } else {
+            Box(
+                modifier = Modifier.scale(entrance),
+                contentAlignment = Alignment.BottomEnd
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(96.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(BrandColors.Green.copy(alpha = 0.25f)),
+                        .size(104.dp)
+                        .clip(RoundedCornerShape(32.dp))
+                        .background(Color.White.copy(alpha = 0.08f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (iconBmp != null) {
+                        Image(
+                            bitmap = iconBmp,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Apps,
+                            contentDescription = null,
+                            tint = Mint,
+                            modifier = Modifier.size(44.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Mint),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Apps,
+                        imageVector = Icons.Filled.Lock,
                         contentDescription = null,
-                        tint = BrandColors.Green,
-                        modifier = Modifier.size(48.dp)
+                        tint = Ink,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Icon(
-                imageVector = Icons.Filled.Lock,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(40.dp)
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
             Text(
-                text = "Limite diario atingido",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
+                text = "Tempo esgotado",
+                style = MaterialTheme.typography.headlineLarge,
+                color = SoftWhite,
+                textAlign = TextAlign.Center
             )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Voce usou todo o tempo de $label hoje.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = SoftWhite.copy(alpha = 0.66f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Amanha o contador recomeca. Descanse um pouco.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SoftWhite.copy(alpha = 0.42f),
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(40.dp))
+
+            AnimatedVisibility(
+                visible = showButton,
+                enter = fadeIn(LeveMotion.effects) + scaleIn(
+                    animationSpec = LeveMotion.spatial,
+                    initialScale = 0.9f
+                )
+            ) {
+                Button(
+                    onClick = onGoHome,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Mint,
+                        contentColor = Ink
+                    )
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(
+                            text = "Voltar ao inicio",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontSize = 16.sp
+                        )
+                    }
+                }
+            }
         }
     }
 }

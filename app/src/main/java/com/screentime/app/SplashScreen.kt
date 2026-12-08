@@ -5,14 +5,18 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,12 +26,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.screentime.core.ui.theme.BrandColors
+import com.screentime.core.ui.theme.LeveMotion
 import com.screentime.core.ui.theme.ScreenTimeTheme
 import kotlinx.coroutines.delay
 
@@ -60,39 +67,72 @@ class SplashActivity : ComponentActivity() {
 
 @Composable
 fun SplashContent(onComplete: () -> Unit) {
-    var showContent by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        delay(600)
-        showContent = true
-        delay(700)
+        visible = true
+        delay(1100)
         onComplete()
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+    val logoScale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.82f,
+        animationSpec = LeveMotion.spatialSlow,
+        label = "logoScale"
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = LeveMotion.effects,
+        label = "contentAlpha"
+    )
+
+    val colors = MaterialTheme.colorScheme
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        colors.background,
+                        colors.primaryContainer.copy(alpha = 0.45f)
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        if (showContent) {
-            // Nao usar R.mipmap.ic_launcher: e um <adaptive-icon>, que o
-            // painterResource do Compose nao consegue inflar (crashava aqui).
-            Image(
-                painter = painterResource(R.drawable.ic_splash_animated),
-                contentDescription = null,
-                modifier = Modifier.size(96.dp)
-            )
-            Spacer(modifier = Modifier.padding(16.dp))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .scale(logoScale)
+                    .clip(RoundedCornerShape(38.dp))
+                    .background(colors.surfaceContainerLowest),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_splash_animated),
+                    contentDescription = null,
+                    modifier = Modifier.size(76.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(24.dp))
             Text(
                 text = stringResource(R.string.app_name),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = BrandColors.Green
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.onBackground,
+                modifier = Modifier.alpha(contentAlpha)
             )
-            Spacer(modifier = Modifier.padding(12.dp))
-            CircularProgressIndicator(
-                color = BrandColors.Green,
-                modifier = Modifier.size(36.dp)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "bem-estar digital",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.alpha(contentAlpha)
             )
         }
     }

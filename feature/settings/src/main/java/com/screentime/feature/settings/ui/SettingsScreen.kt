@@ -1,21 +1,28 @@
 package com.screentime.feature.settings.ui
 
 import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BedtimeOff
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
@@ -30,18 +37,13 @@ import androidx.compose.material.icons.filled.TimerOff
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -58,10 +61,14 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.screentime.core.common.Constants
-import com.screentime.core.ui.component.SectionHeader
+import com.screentime.core.ui.component.GroupDivider
+import com.screentime.core.ui.component.LeveHeader
+import com.screentime.core.ui.component.NoticeCard
+import com.screentime.core.ui.component.SettingsGroup
 import com.screentime.core.ui.component.SettingsItem
+import com.screentime.core.ui.component.StatusPill
 import com.screentime.core.ui.component.SwitchItem
-import com.screentime.core.ui.theme.BrandColors
+import com.screentime.core.ui.component.TonalIcon
 import java.io.File
 
 @Composable
@@ -90,6 +97,14 @@ fun SettingsScreen(
     var showResetHourDialog by remember { mutableStateOf(false) }
     var showGraceDialog by remember { mutableStateOf(false) }
 
+    val colors = MaterialTheme.colorScheme
+    val pendingCount = listOf(
+        usageAccessGranted,
+        overlayGranted,
+        !batteryOptimized,
+        notificationsGranted
+    ).count { !it }
+
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -116,72 +131,74 @@ fun SettingsScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            @OptIn(ExperimentalMaterial3Api::class)
-            TopAppBar(
-                title = { Text("Configuracoes") },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-            )
-        }
-    ) { padding ->
+    Scaffold(containerColor = colors.background) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                SectionHeader(title = "Permissoes", subtitle = "Obrigatorias para o funcionamento")
+                LeveHeader(
+                    title = "Ajustes",
+                    subtitle = "No seu ritmo, do seu jeito",
+                    trailing = {
+                        StatusPill(
+                            text = if (monitoringEnabled) "Ativo" else "Pausado",
+                            color = if (monitoringEnabled) colors.primary else colors.secondary
+                        )
+                    }
+                )
             }
+
+            if (pendingCount > 0) {
+                item {
+                    NoticeCard(
+                        icon = Icons.Filled.Info,
+                        title = if (pendingCount == 1) "1 permissao pendente" else "$pendingCount permissoes pendentes",
+                        message = "Sem elas o monitoramento pode falhar em segundo plano.",
+                        tint = colors.secondary
+                    )
+                }
+            }
+
+            item { SectionLabel("Permissoes") }
             item {
-                Card {
-                    PermissionItem(
+                SettingsGroup {
+                    PermissionRow(
                         title = "Acesso as estatisticas de uso",
-                        subtitle = "Monitorar tempo de tela dos apps",
+                        subtitle = "Medir o tempo de tela dos apps",
                         icon = Icons.Filled.Timer,
                         granted = usageAccessGranted,
                         onClick = { viewModel.openUsageAccessSettings() }
                     )
-                }
-            }
-            item {
-                Card {
-                    PermissionItem(
+                    GroupDivider()
+                    PermissionRow(
                         title = "Exibir sobre outros apps",
-                        subtitle = "Bloquear apps com sobreposicao",
+                        subtitle = "Mostrar a tela de bloqueio",
                         icon = Icons.Filled.Layers,
                         granted = overlayGranted,
                         onClick = { viewModel.openOverlaySettings() }
                     )
-                }
-            }
-            item {
-                Card {
-                    PermissionItem(
+                    GroupDivider()
+                    PermissionRow(
                         title = "Ignorar otimizacao de bateria",
-                        subtitle = "Manter monitoramento em segundo plano",
+                        subtitle = "Manter o monitoramento vivo",
                         icon = Icons.Filled.BatteryAlert,
                         granted = !batteryOptimized,
                         onClick = { viewModel.openBatteryOptimizationSettings() }
                     )
-                }
-            }
-            item {
-                Card {
-                    PermissionItem(
+                    GroupDivider()
+                    PermissionRow(
                         title = "Samsung: nunca dormir",
                         subtitle = "Impedir que o sistema encerre o app",
                         icon = Icons.Filled.BedtimeOff,
                         granted = !batteryOptimized,
                         onClick = { viewModel.openSamsungNeverSleepingSettings() }
                     )
-                }
-            }
-            item {
-                Card {
-                    PermissionItem(
+                    GroupDivider()
+                    PermissionRow(
                         title = "Notificacoes",
                         subtitle = "Alertas de limite e bloqueio",
                         icon = Icons.Filled.Notifications,
@@ -191,32 +208,26 @@ fun SettingsScreen(
                 }
             }
 
-            item { SectionHeader(title = "Monitoramento") }
+            item { SectionLabel("Monitoramento") }
             item {
-                Card {
+                SettingsGroup {
                     SwitchItem(
                         title = "Monitoramento ativo",
-                        subtitle = "Rastrear uso de apps e sites",
+                        subtitle = "Acompanhar apps e sites",
                         checked = monitoringEnabled,
                         onCheckedChange = { viewModel.setMonitoringEnabled(it) }
                     )
-                }
-            }
-            item {
-                Card {
+                    GroupDivider()
                     SettingsItem(
-                        title = "Hora de reinicio diario",
-                        subtitle = "Quando zerar os contadores",
+                        title = "Reinicio diario",
+                        subtitle = "Quando os contadores zeram",
                         value = "${dailyResetHour}h",
                         icon = Icons.Filled.Schedule,
                         onClick = { showResetHourDialog = true }
                     )
-                }
-            }
-            item {
-                Card {
+                    GroupDivider()
                     SettingsItem(
-                        title = "Periodo de tolerancia",
+                        title = "Tolerancia",
                         subtitle = "Tempo extra antes de bloquear",
                         value = "$gracePeriodMinutes min",
                         icon = Icons.Filled.TimerOff,
@@ -225,31 +236,28 @@ fun SettingsScreen(
                 }
             }
 
-            item { SectionHeader(title = "Notificacoes") }
+            item { SectionLabel("Notificacoes") }
             item {
-                Card {
+                SettingsGroup {
                     SwitchItem(
-                        title = "Avisar ao atingir limite de app",
-                        subtitle = "Notificacao quando um app exceder o tempo",
+                        title = "Limite de app",
+                        subtitle = "Avisar ao atingir o tempo",
                         checked = limitNotificationsEnabled,
                         onCheckedChange = { viewModel.setLimitNotificationsEnabled(it) }
                     )
-                }
-            }
-            item {
-                Card {
+                    GroupDivider()
                     SwitchItem(
-                        title = "Avisar ao bloquear site",
-                        subtitle = "Notificacao quando um dominio for bloqueado",
+                        title = "Site bloqueado",
+                        subtitle = "Avisar quando um dominio for barrado",
                         checked = siteNotificationsEnabled,
                         onCheckedChange = { viewModel.setSiteNotificationsEnabled(it) }
                     )
                 }
             }
 
-            item { SectionHeader(title = "Aparencia") }
+            item { SectionLabel("Aparencia") }
             item {
-                Card {
+                SettingsGroup {
                     SettingsItem(
                         title = "Tema",
                         subtitle = "Sistema, claro ou escuro",
@@ -264,63 +272,47 @@ fun SettingsScreen(
                 }
             }
 
-            item { SectionHeader(title = "Dados", subtitle = "Backup e restauracao") }
+            item { SectionLabel("Dados") }
             item {
-                Card {
+                SettingsGroup {
                     SettingsItem(
                         title = "Exportar configuracoes",
-                        subtitle = "Salvar preferencias em JSON",
+                        subtitle = "Salvar suas preferencias em JSON",
                         icon = Icons.Filled.Download,
                         onClick = { showExportDialog = true }
                     )
-                }
-            }
-            item {
-                Card {
+                    GroupDivider()
                     SettingsItem(
                         title = "Importar configuracoes",
-                        subtitle = "Restaurar preferencias de um JSON",
+                        subtitle = "Restaurar de um arquivo JSON",
                         icon = Icons.Filled.Upload,
                         onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }
                     )
-                }
-            }
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = BrandColors.Accent.copy(alpha = 0.05f)
-                    )
-                ) {
+                    GroupDivider()
                     SettingsItem(
                         title = "Limpar todos os dados",
-                        subtitle = "Apagar historico, limites, sites e configuracoes",
+                        subtitle = "Historico, limites, sites e ajustes",
                         icon = Icons.Filled.DeleteForever,
                         onClick = { showClearConfirm = true }
                     )
                 }
             }
 
-            item { SectionHeader(title = "Sobre") }
+            item { SectionLabel("Sobre") }
             item {
-                Card {
+                SettingsGroup {
                     SettingsItem(
                         title = "Versao",
-                        subtitle = "Screen Time Control ${viewModel.versionName} (${viewModel.versionCode})",
+                        subtitle = "${viewModel.versionName} (${viewModel.versionCode})",
                         icon = Icons.Filled.Info
                     )
-                }
-            }
-            item {
-                Card {
+                    GroupDivider()
                     SettingsItem(
                         title = "Licenca",
                         subtitle = "GPL-3.0 - software livre",
                         icon = Icons.Filled.Gavel
                     )
-                }
-            }
-            item {
-                Card {
+                    GroupDivider()
                     SettingsItem(
                         title = "Codigo fonte",
                         subtitle = "GitHub - contribua ou reporte bugs",
@@ -330,7 +322,7 @@ fun SettingsScreen(
                                 context.startActivity(
                                     Intent(
                                         Intent.ACTION_VIEW,
-                                        android.net.Uri.parse("https://github.com")
+                                        android.net.Uri.parse("https://github.com/choke-code/tela-leve")
                                     )
                                 )
                             }
@@ -341,17 +333,32 @@ fun SettingsScreen(
 
             exportImportError?.let { message ->
                 item {
-                    MessageCard(message = message, color = BrandColors.Accent) {
+                    MessageCard(message = message, tone = colors.error) {
                         viewModel.clearMessages()
                     }
                 }
             }
             exportImportSuccess?.let { message ->
                 item {
-                    MessageCard(message = message, color = BrandColors.Green) {
+                    MessageCard(message = message, tone = colors.primary) {
                         viewModel.clearMessages()
                     }
                 }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            item {
+                Text(
+                    text = "Tela Leve — feito para te devolver o tempo",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
             }
         }
     }
@@ -359,14 +366,21 @@ fun SettingsScreen(
     if (showExportDialog) {
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
+            shape = MaterialTheme.shapes.extraLarge,
             confirmButton = {
-                Button(onClick = {
-                    showExportDialog = false
-                    exportLauncher.launch("screentime_backup.json")
-                }) { Text("Escolher local") }
+                Button(
+                    onClick = {
+                        showExportDialog = false
+                        exportLauncher.launch("screentime_backup.json")
+                    },
+                    shape = CircleShape
+                ) { Text("Escolher local") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showExportDialog = false }) { Text("Cancelar") }
+                OutlinedButton(
+                    onClick = { showExportDialog = false },
+                    shape = CircleShape
+                ) { Text("Cancelar") }
             },
             title = { Text("Exportar configuracoes") },
             text = { Text("Escolha onde salvar o arquivo JSON com suas preferencias.") }
@@ -376,16 +390,21 @@ fun SettingsScreen(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
+            shape = MaterialTheme.shapes.extraLarge,
             confirmButton = {
                 Button(
                     onClick = {
                         viewModel.clearAllData()
                         showClearConfirm = false
-                    }
+                    },
+                    shape = CircleShape
                 ) { Text("Limpar tudo") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showClearConfirm = false }) { Text("Cancelar") }
+                OutlinedButton(
+                    onClick = { showClearConfirm = false },
+                    shape = CircleShape
+                ) { Text("Cancelar") }
             },
             title = { Text("Confirmar limpeza") },
             text = {
@@ -397,13 +416,17 @@ fun SettingsScreen(
     if (showThemeDialog) {
         AlertDialog(
             onDismissRequest = { showThemeDialog = false },
+            shape = MaterialTheme.shapes.extraLarge,
             confirmButton = {},
             dismissButton = {
-                OutlinedButton(onClick = { showThemeDialog = false }) { Text("Fechar") }
+                OutlinedButton(
+                    onClick = { showThemeDialog = false },
+                    shape = CircleShape
+                ) { Text("Fechar") }
             },
             title = { Text("Tema") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ThemeOption("Sistema", themeMode == Constants.ThemeMode.SYSTEM) {
                         viewModel.setThemeMode(Constants.ThemeMode.SYSTEM)
                         showThemeDialog = false
@@ -437,7 +460,7 @@ fun SettingsScreen(
 
     if (showGraceDialog) {
         NumberPickerDialog(
-            title = "Periodo de tolerancia (min)",
+            title = "Periodo de tolerancia",
             initial = gracePeriodMinutes,
             range = 0..60,
             suffix = " min",
@@ -450,25 +473,113 @@ fun SettingsScreen(
     }
 }
 
+/* ------------------------------------------------------------------------- */
+
 @Composable
-private fun ThemeOption(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun SectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+        modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    granted: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !granted) { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TextButton(onClick = onClick, modifier = Modifier.weight(1f)) {
+        TonalIcon(
+            icon = icon,
+            tint = if (granted) colors.primary else colors.secondary,
+            size = 38.dp
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = text,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = if (selected) BrandColors.Green else MaterialTheme.colorScheme.onSurface
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
             )
         }
-        if (selected) {
-            Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = BrandColors.Green
+        Spacer(modifier = Modifier.width(8.dp))
+        if (granted) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(colors.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = "Concedida",
+                    tint = colors.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        } else {
+            TextButton(onClick = onClick) {
+                Text(
+                    text = "Conceder",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.secondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeOption(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                modifier = Modifier.weight(1f)
             )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
@@ -483,9 +594,11 @@ private fun NumberPickerDialog(
     onConfirm: (Int) -> Unit
 ) {
     var value by remember { mutableStateOf(initial) }
+    val colors = MaterialTheme.colorScheme
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         title = { Text(title) },
         text = {
             Column(
@@ -494,94 +607,57 @@ private fun NumberPickerDialog(
             ) {
                 Text(
                     text = "$value$suffix",
-                    fontSize = 42.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = BrandColors.Green
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-1).sp,
+                    color = colors.primary
                 )
+                Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedButton(onClick = {
-                        value = if (value > range.first) value - 1 else range.last
-                    }) { Text("-") }
-                    OutlinedButton(onClick = {
-                        value = if (value < range.last) value + 1 else range.first
-                    }) { Text("+") }
+                    OutlinedButton(
+                        onClick = { value = if (value > range.first) value - 1 else range.last },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("-") }
+                    OutlinedButton(
+                        onClick = { value = if (value < range.last) value + 1 else range.first },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("+") }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(value) }) { Text("Salvar") }
+            Button(onClick = { onConfirm(value) }, shape = CircleShape) { Text("Salvar") }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) { Text("Cancelar") }
+            OutlinedButton(onClick = onDismiss, shape = CircleShape) { Text("Cancelar") }
         }
     )
 }
 
 @Composable
-private fun MessageCard(message: String, color: Color, onDismiss: () -> Unit) {
-    Card(
+private fun MessageCard(message: String, tone: Color, onDismiss: () -> Unit) {
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.12f))
+        shape = MaterialTheme.shapes.large,
+        color = tone.copy(alpha = 0.12f)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = message,
                 modifier = Modifier.weight(1f),
-                fontSize = 13.sp,
-                color = color
+                style = MaterialTheme.typography.bodySmall,
+                color = tone
             )
-            TextButton(onClick = onDismiss) { Text("OK", color = color) }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PermissionItem(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    granted: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (granted) BrandColors.Green else BrandColors.Accent
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp)
-        ) {
-            Text(text = title, fontWeight = FontWeight.Medium)
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (granted) {
-            Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = "Concedida",
-                tint = BrandColors.Green
-            )
-        } else {
-            TextButton(onClick = onClick) {
-                Text(text = "Conceder", color = BrandColors.Accent, fontWeight = FontWeight.Medium)
+            TextButton(onClick = onDismiss) {
+                Text("OK", color = tone, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
