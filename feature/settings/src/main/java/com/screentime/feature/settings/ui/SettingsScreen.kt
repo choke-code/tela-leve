@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TimerOff
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -195,6 +196,13 @@ fun SettingsScreen(
                         subtitle = "Opcional, reforca a protecao no One UI",
                         icon = Icons.Filled.BedtimeOff,
                         onClick = { viewModel.openSamsungNeverSleepingSettings() }
+                    )
+                    GroupDivider()
+                    SettingsItem(
+                        title = "VPN sempre ativa",
+                        subtitle = "O sistema religa o filtro de sites sozinho",
+                        icon = Icons.Filled.VpnKey,
+                        onClick = { viewModel.openVpnSettings() }
                     )
                     GroupDivider()
                     PermissionRow(

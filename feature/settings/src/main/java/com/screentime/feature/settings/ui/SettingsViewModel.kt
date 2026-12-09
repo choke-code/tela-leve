@@ -18,6 +18,7 @@ import com.screentime.core.common.openBatteryOptimizationSettings
 import com.screentime.core.common.openOverlaySettings
 import com.screentime.core.common.openSamsungNeverSleepingSettings
 import com.screentime.core.common.openUsageAccessSettings
+import com.screentime.core.common.openVpnSettings
 import com.screentime.core.common.requestIgnoreBatteryOptimizations
 import com.screentime.core.data.SettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,6 +118,7 @@ class SettingsViewModel @Inject constructor(
     fun openBatteryOptimizationSettings() = context.openBatteryOptimizationSettings()
     fun requestIgnoreBatteryOptimizations() = context.requestIgnoreBatteryOptimizations()
     fun openSamsungNeverSleepingSettings() = context.openSamsungNeverSleepingSettings()
+    fun openVpnSettings() = context.openVpnSettings()
     fun openNotificationSettings() {
         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)

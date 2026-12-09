@@ -104,6 +104,7 @@ fun SitesScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val showOnlyEnabled by viewModel.showOnlyEnabled.collectAsStateWithLifecycle()
     val vpnActive by DnsVpnService.vpnStatus.collectAsStateWithLifecycle()
+    val vpnError by DnsVpnService.lastError.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val existingDomains by viewModel.existingDomains.collectAsStateWithLifecycle()
 
@@ -235,10 +236,12 @@ fun SitesScreen(
                     if (!vpnActive) {
                         NoticeCard(
                             icon = Icons.Filled.Security,
-                            title = "VPN inativa",
-                            message = "O bloqueio de sites precisa da VPN local ligada.",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            actionText = "Ativar",
+                            title = if (vpnError != null) "Não foi possível ativar" else "VPN inativa",
+                            message = vpnError
+                                ?: "O bloqueio de sites precisa da VPN local ligada.",
+                            tint = if (vpnError != null) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.secondary,
+                            actionText = if (vpnError != null) "Tentar de novo" else "Ativar",
                             onAction = { requestVpn() }
                         )
                     }

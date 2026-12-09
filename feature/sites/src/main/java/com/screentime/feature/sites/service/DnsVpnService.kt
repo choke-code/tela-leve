@@ -52,7 +52,17 @@ class DnsVpnService : VpnService() {
         private const val VPN_DNS = "10.111.222.2"
         private const val VPN_PREFIX = 24
 
+        /**
+         * Rota da VPN. Precisa ser o endereco de rede (bits do host zerados):
+         * "10.111.222.1/24" e rejeitado pelo Android com
+         * IllegalArgumentException: Bad address. Use sempre .0/24.
+         */
+        private const val VPN_SUBNET = "10.111.222.0"
+
         private val UPSTREAM_DNS = listOf("8.8.8.8", "1.1.1.1", "9.9.9.9")
+
+        /** Evita gravar a mesma consulta liberada varias vezes seguidas. */
+        private const val LOG_ALLOWED_INTERVAL_MS = 10 * 60 * 1000L
 
         @Volatile
         var isRunning: Boolean = false
@@ -60,7 +70,11 @@ class DnsVpnService : VpnService() {
 
         val vpnStatus = MutableStateFlow(false)
 
+        /** Ultimo erro ao ativar a VPN, para mostrar na tela em vez de falhar em silencio. */
+        val lastError = MutableStateFlow<String?>(null)
+
         fun start(context: Context) {
+            lastError.value = null
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, DnsVpnService::class.java)
@@ -85,6 +99,8 @@ class DnsVpnService : VpnService() {
 
     @Volatile
     private var domainTrie: DomainTrie = DomainTrie()
+
+    private val lastLoggedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     private val refreshReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -146,24 +162,30 @@ class DnsVpnService : VpnService() {
             builder.setMtu(1500)
             builder.addAddress(VPN_ADDRESS, VPN_PREFIX)
             builder.addDnsServer(VPN_DNS)
-            builder.addRoute(VPN_ADDRESS, VPN_PREFIX)
+            // Rota de rede (nao do host .1). Ver VPN_SUBNET.
+            builder.addRoute(VPN_SUBNET, VPN_PREFIX)
 
             val pfd = builder.establish() ?: run {
                 Log.e(TAG, "Nao foi possivel estabelecer a VPN")
+                lastError.value = "A permissao de VPN nao esta liberada. Ative e autorize de novo."
                 stopSelf()
                 return
             }
 
             tun = pfd
             isRunning = true
+            lastError.value = null
             vpnStatus.value = true
             prefs().edit().putBoolean("vpn_enabled", true).apply()
 
             readerJob = scope.launch { readLoop(pfd) }
             scope.launch { rebuildTrie() }
+            // Rede de seguranca: a lista tambem e reconstruida na hora por
+            // broadcast quando o usuario mexe nos sites. A varredura periodica
+            // existe para horarios/agendamentos que mudam sozinhos.
             scope.launch {
                 while (isActive && isRunning) {
-                    delay(60_000)
+                    delay(5 * 60_000)
                     rebuildTrie()
                 }
             }
@@ -173,6 +195,11 @@ class DnsVpnService : VpnService() {
             Log.e(TAG, "Erro ao iniciar VPN", e)
             isRunning = false
             vpnStatus.value = false
+            lastError.value = if (e is IllegalStateException) {
+                "Outra VPN parece estar ativa. Desligue-a e tente de novo."
+            } else {
+                "Nao foi possivel ativar a VPN: ${e.message ?: e.javaClass.simpleName}"
+            }
             stopSelf()
         }
     }
@@ -181,7 +208,9 @@ class DnsVpnService : VpnService() {
         if (!isRunning && tun == null) return
         isRunning = false
         vpnStatus.value = false
-        prefs().edit().putBoolean("vpn_enabled", false).apply()
+        // A preferencia "vpn_enabled" representa a vontade do usuario, nao o
+        // estado do momento: se o sistema revogar a VPN (outra VPN, reboot,
+        // economia de bateria) o app tenta religar sozinho depois.
         readerJob?.cancel()
         readerJob = null
         runCatching { tun?.close() }
@@ -275,7 +304,7 @@ class DnsVpnService : VpnService() {
             try {
                 socket = DatagramSocket()
                 protect(socket)
-                socket.soTimeout = 4000
+                socket.soTimeout = 1500
                 socket.send(
                     DatagramPacket(
                         payload,
@@ -378,9 +407,13 @@ class DnsVpnService : VpnService() {
                     schedules.any { it.dayOfWeek == day && it.isActiveAt(minutes) }
                 }
                 if (active) {
-                    trie.add(site.domain)
-                    if (site.blockSubdomains && !site.isWildcard) {
-                        trie.add("*.${site.domain}")
+                    // "*.instagram.com" sozinho nao bloqueia "instagram.com".
+                    // O dominio base entra sempre, e o curinga cobre os
+                    // subdominios (www, m, api, CDNs...).
+                    val base = site.domain.removePrefix("*.")
+                    trie.add(base)
+                    if (site.blockSubdomains || site.isWildcard) {
+                        trie.add("*.$base")
                     }
                 }
             }
@@ -392,14 +425,26 @@ class DnsVpnService : VpnService() {
         }
     }
 
+    /**
+     * Grava a tentativa de acesso, mas sem inundar o banco: com a VPN ligada
+     * 24h o aparelho faz centenas de consultas DNS por hora. Bloqueios sao
+     * sempre registrados; consultas liberadas entram no maximo 1x por dominio
+     * a cada [LOG_ALLOWED_INTERVAL_MS].
+     */
     private fun logAttempt(domain: String, blocked: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!blocked) {
+            val last = lastLoggedAt[domain]
+            if (last != null && now - last < LOG_ALLOWED_INTERVAL_MS) return
+            lastLoggedAt[domain] = now
+        }
         scope.launch {
             runCatching {
                 database.siteDao().logAccessAttempt(
                     SiteAccessAttempt(
                         domain = domain,
                         packageName = null,
-                        timestamp = System.currentTimeMillis(),
+                        timestamp = now,
                         wasBlocked = blocked
                     )
                 )

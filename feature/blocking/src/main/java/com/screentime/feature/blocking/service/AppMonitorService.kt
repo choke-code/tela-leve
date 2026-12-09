@@ -47,6 +47,17 @@ class AppMonitorService : Service() {
         private const val POLL_INTERVAL_MS = 900L
         private const val REQUERY_OVERLAP_MS = 15_000L
 
+        /** De quanto em quanto tempo o tempo em andamento e gravado no banco. */
+        private const val CHECKPOINT_INTERVAL_MS = 20_000L
+
+        /** Limite de recuperacao ao religar depois de muito tempo parado. */
+        private const val MAX_REPLAY_MS = 24L * 60 * 60 * 1000
+
+        private const val KEY_LAST_EVENT = "monitor_last_event_ms"
+        private const val KEY_FG_PACKAGE = "monitor_fg_package"
+        private const val KEY_SESSION_START = "monitor_session_start_ms"
+        private const val KEY_CHECKPOINT = "monitor_checkpoint_ms"
+
         @Volatile
         var isRunning: Boolean = false
             private set
@@ -84,19 +95,66 @@ class AppMonitorService : Service() {
     private var pollingJob: Job? = null
     private var currentSessionStart: Long = 0
     private var lastProcessedEventTime: Long = 0
+    private var lastCheckpointTime: Long = 0
+
+    private val prefs by lazy {
+        getSharedPreferences(com.screentime.core.common.Constants.PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "onCreate")
         database = AppDatabase.getInstance(this)
         createNotificationChannels()
+        restoreState()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand")
-        startForeground(NOTIFICATION_ID, buildNotification())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                buildNotification(),
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification())
+        }
         startMonitoring()
         return START_STICKY
+    }
+
+    /**
+     * O Android pode matar o servico (economia de bateria, One UI, reinicio).
+     * Guardamos o estado em disco para que, ao voltar, o servico recupere os
+     * eventos perdidos em vez de simplesmente zerar o acompanhamento.
+     */
+    private fun restoreState() {
+        lastProcessedEventTime = prefs.getLong(KEY_LAST_EVENT, 0L)
+        currentForegroundPackage = prefs.getString(KEY_FG_PACKAGE, null)
+        currentSessionStart = prefs.getLong(KEY_SESSION_START, 0L)
+        lastCheckpointTime = prefs.getLong(KEY_CHECKPOINT, 0L)
+
+        if (currentForegroundPackage == null) {
+            currentSessionStart = 0
+            lastCheckpointTime = 0
+        } else if (lastCheckpointTime <= 0) {
+            lastCheckpointTime = currentSessionStart
+        }
+        Log.d(
+            TAG,
+            "Estado restaurado: pkg=${currentForegroundPackage ?: "-"} " +
+                "ultimoEvento=${lastProcessedEventTime}"
+        )
+    }
+
+    private fun persistState() {
+        prefs.edit()
+            .putLong(KEY_LAST_EVENT, lastProcessedEventTime)
+            .putString(KEY_FG_PACKAGE, currentForegroundPackage)
+            .putLong(KEY_SESSION_START, currentSessionStart)
+            .putLong(KEY_CHECKPOINT, lastCheckpointTime)
+            .apply()
     }
 
     override fun onDestroy() {
@@ -138,7 +196,12 @@ class AppMonitorService : Service() {
     }
 
     private suspend fun pollLoop() {
-        var lastQueryTime = System.currentTimeMillis() - REQUERY_OVERLAP_MS
+        val now0 = System.currentTimeMillis()
+        var lastQueryTime = if (lastProcessedEventTime > 0) {
+            maxOf(lastProcessedEventTime, now0 - MAX_REPLAY_MS)
+        } else {
+            now0 - REQUERY_OVERLAP_MS
+        }
 
         while (scope.isActive && isRunning) {
             try {
@@ -146,6 +209,8 @@ class AppMonitorService : Service() {
                 val events = usageStatsManager.queryEvents(lastQueryTime, now + REQUERY_OVERLAP_MS)
                 lastQueryTime = now
                 if (events != null) processUsageEvents(events, now)
+                checkpointSession(now)
+                persistState()
                 delay(POLL_INTERVAL_MS)
             } catch (e: CancellationException) {
                 throw e
@@ -154,6 +219,22 @@ class AppMonitorService : Service() {
                 delay(POLL_INTERVAL_MS * 2)
             }
         }
+    }
+
+    /**
+     * Grava o tempo da sessao em andamento a cada ~20s. Sem isso, se o sistema
+     * matar o servico, todo o tempo desde a abertura do app era perdido (a
+     * sessao so era gravada quando o usuario saia do app).
+     */
+    private suspend fun checkpointSession(now: Long) {
+        val pkg = currentForegroundPackage ?: return
+        if (lastCheckpointTime <= 0) {
+            lastCheckpointTime = currentSessionStart
+        }
+        val delta = now - lastCheckpointTime
+        if (delta < CHECKPOINT_INTERVAL_MS) return
+        recordUsage(pkg, now, delta, countLaunch = false)
+        lastCheckpointTime = now
     }
 
     private suspend fun processUsageEvents(events: UsageEvents, now: Long) {
@@ -170,13 +251,13 @@ class AppMonitorService : Service() {
             when (event.eventType) {
                 UsageEvents.Event.MOVE_TO_FOREGROUND -> {
                     val previous = currentForegroundPackage
-                    val previousStart = currentSessionStart
                     if (previous != null && previous != event.packageName) {
-                        closeSession(previous, previousStart, event.timeStamp)
+                        closeSession(previous, event.timeStamp)
                     }
                     currentForegroundPackage = event.packageName
                     currentSessionStart = event.timeStamp
                     foregroundStartTime = event.timeStamp
+                    lastCheckpointTime = event.timeStamp
                     if (event.packageName != null) {
                         checkAndScheduleBlock(event.packageName, now)
                     }
@@ -184,9 +265,10 @@ class AppMonitorService : Service() {
 
                 UsageEvents.Event.MOVE_TO_BACKGROUND -> {
                     if (event.packageName != null && event.packageName == currentForegroundPackage) {
-                        closeSession(event.packageName, currentSessionStart, event.timeStamp)
+                        closeSession(event.packageName, event.timeStamp)
                         currentForegroundPackage = null
                         currentSessionStart = 0
+                        lastCheckpointTime = 0
                         foregroundStartTime = 0
                     }
                 }
@@ -194,13 +276,20 @@ class AppMonitorService : Service() {
         }
     }
 
-    private suspend fun closeSession(packageName: String, start: Long, end: Long) {
+    private suspend fun closeSession(packageName: String, end: Long) {
+        // So grava o que ainda nao foi gravado pelo checkpoint.
+        val start = if (lastCheckpointTime > 0) lastCheckpointTime else currentSessionStart
         val duration = end - start
         if (duration <= 0) return
-        recordUsage(packageName, end, duration)
+        recordUsage(packageName, end, duration, countLaunch = true)
     }
 
-    private suspend fun recordUsage(packageName: String, endTime: Long, duration: Long) {
+    private suspend fun recordUsage(
+        packageName: String,
+        endTime: Long,
+        duration: Long,
+        countLaunch: Boolean
+    ) {
         val db = database ?: return
         try {
             val todayStart = com.screentime.core.common.getTodayStartMillis()
@@ -209,7 +298,7 @@ class AppMonitorService : Service() {
                 packageName = packageName,
                 date = todayStart,
                 totalForegroundMillis = (existing?.totalForegroundMillis ?: 0L) + duration,
-                launchCount = (existing?.launchCount ?: 0) + 1,
+                launchCount = (existing?.launchCount ?: 0) + if (countLaunch) 1 else 0,
                 lastEventTimestamp = endTime
             )
             db.appDao().upsertUsageHistory(updated)

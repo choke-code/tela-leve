@@ -130,6 +130,28 @@ fun Context.openPrivateDnsSettings() {
         }
 }
 
+/**
+ * Abre a tela de VPN do sistema (Android 10+), onde o usuario pode marcar
+ * "VPN sempre ativa" para o Tela Leve. Assim o proprio Android religa o
+ * filtro no boot e depois de uma queda, sem depender do app abrir.
+ */
+fun Context.openVpnSettings() {
+    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        Intent(Settings.ACTION_VPN_SETTINGS)
+    } else {
+        Intent(Settings.ACTION_WIRELESS_SETTINGS)
+    }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { startActivity(intent) }
+        .onFailure {
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_WIRELESS_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+}
+
 fun Context.getAppLabel(packageName: String): String {
     return try {
         packageManager.getApplicationLabel(
