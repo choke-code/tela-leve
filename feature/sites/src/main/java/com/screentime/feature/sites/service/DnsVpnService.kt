@@ -85,6 +85,17 @@ class DnsVpnService : VpnService() {
             context.stopService(Intent(context, DnsVpnService::class.java))
         }
 
+        /**
+         * Desliga a VPN e lembra que o usuario nao quer mais o filtro local.
+         * Diferente de [stop], que apenas encerra o servico e permite que ele
+         * volte sozinho na proxima vez que o app abrir.
+         */
+        fun disable(context: Context) {
+            val prefs = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("vpn_enabled", false).apply()
+            stop(context)
+        }
+
         fun isVpnActive(): Boolean = isRunning
 
         /** Retorna a Intent de consentimento da VPN, ou null se ja autorizada. */

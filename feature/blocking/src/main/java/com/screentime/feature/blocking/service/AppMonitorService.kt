@@ -8,11 +8,14 @@ import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
@@ -30,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -44,7 +48,9 @@ class AppMonitorService : Service() {
         private const val CHANNEL_ID = "app_monitor"
         private const val CHANNEL_LIMITS = "app_limits"
 
-        private const val POLL_INTERVAL_MS = 900L
+        // Os eventos de uso vem com horario; consultar a cada 2s nao perde
+        // nada e reduz pela metade os despertares da CPU em relacao a 900ms.
+        private const val POLL_INTERVAL_MS = 2_000L
         private const val REQUERY_OVERLAP_MS = 15_000L
 
         /** De quanto em quanto tempo o tempo em andamento e gravado no banco. */
@@ -101,12 +107,46 @@ class AppMonitorService : Service() {
         getSharedPreferences(com.screentime.core.common.Constants.PREFS_NAME, Context.MODE_PRIVATE)
     }
 
+    /**
+     * O consumo so importa com a tela ligada. Parar o polling com a tela
+     * apagada e o que evita gasto de bateria durante a noite/madrugada sem
+     * perder dados: os eventos ficam no historico do Android e sao lidos de
+     * volta quando a tela acende.
+     */
+    private val screenOn = MutableStateFlow(true)
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> screenOn.value = true
+                Intent.ACTION_SCREEN_OFF -> screenOn.value = false
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "onCreate")
         database = AppDatabase.getInstance(this)
         createNotificationChannels()
         restoreState()
+        registerScreenReceiver()
+    }
+
+    private fun registerScreenReceiver() {
+        val power = getSystemService(PowerManager::class.java)
+        screenOn.value = power?.isInteractive ?: true
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                },
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }.onFailure { Log.w(TAG, "Nao foi possivel observar a tela", it) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -159,6 +199,8 @@ class AppMonitorService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "onDestroy")
+        runCatching { unregisterReceiver(screenReceiver) }
+        persistState()
         stopMonitoring()
         scope.cancel()
         super.onDestroy()
@@ -204,6 +246,11 @@ class AppMonitorService : Service() {
         }
 
         while (scope.isActive && isRunning) {
+            if (!screenOn.value) {
+                // Fica suspenso, sem despertar a CPU, ate a tela acender.
+                screenOn.first { it }
+                // Ao voltar, a consulta abaixo recupera tudo que passou.
+            }
             try {
                 val now = System.currentTimeMillis()
                 val events = usageStatsManager.queryEvents(lastQueryTime, now + REQUERY_OVERLAP_MS)

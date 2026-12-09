@@ -115,6 +115,7 @@ fun SitesScreen(
     val selectedDomains = remember { mutableStateListOf<String>() }
     var showRemoveConfirm by remember { mutableStateOf(false) }
     var pendingBulk by remember { mutableStateOf<BulkPresetAdd?>(null) }
+    var showDnsConflict by remember { mutableStateOf(false) }
     var banner by remember { mutableStateOf<String?>(null) }
     var lastBanner by remember { mutableStateOf("") }
 
@@ -178,13 +179,27 @@ fun SitesScreen(
         }
     }
 
-    fun requestVpn() {
+    fun startVpnNow() {
         val intent = DnsVpnService.prepareIntent(context)
         if (intent != null) {
             vpnPermissionLauncher.launch(intent)
         } else {
             DnsVpnService.start(context)
         }
+    }
+
+    /**
+     * Com DNS privado fixo, o Android tenta falar com o servidor DoT dele por
+     * dentro da rede da VPN e a resolucao pode parar por completo (aparece
+     * "nao foi possivel acessar o servidor DNS privado"). Por isso avisamos
+     * antes de ligar em vez de deixar o aparelho sem internet.
+     */
+    fun requestVpn() {
+        if (privateDnsStrict) {
+            showDnsConflict = true
+            return
+        }
+        startVpnNow()
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -249,12 +264,20 @@ fun SitesScreen(
                     if (privateDnsStrict && vpnActive) {
                         NoticeCard(
                             icon = Icons.Filled.Dns,
+                            title = "Conflito com o DNS privado",
+                            message = "Seu DNS privado e a VPN local disputam a resolução e o aparelho pode ficar sem internet. Mude o DNS privado para Automático ou desligue a VPN.",
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            actionText = "Desligar VPN",
+                            onAction = {
+                                DnsVpnService.disable(context)
+                                banner = "VPN desligada"
+                            }
+                        )
+                    } else if (privateDnsStrict) {
+                        NoticeCard(
+                            icon = Icons.Filled.Dns,
                             title = "DNS privado ativo",
-                            message = if (vpnActive) {
-                                "O sistema pode resolver nomes por fora da VPN local. Se um site da lista ainda abrir, desative o DNS privado."
-                            } else {
-                                "Ele já filtra por conta própria; a VPN local do app é opcional."
-                            },
+                            message = "Ele já filtra os sites por conta própria. O filtro do app é opcional e pode conflitar.",
                             tint = MaterialTheme.colorScheme.tertiary,
                             actionText = "Ver",
                             onAction = { context.openPrivateDnsSettings() }
@@ -476,6 +499,53 @@ fun SitesScreen(
             },
             searchQuery = presetSearchQuery,
             onSearchChange = { presetSearchQuery = it }
+        )
+    }
+
+    if (showDnsConflict) {
+        AlertDialog(
+            onDismissRequest = { showDnsConflict = false },
+            shape = MaterialTheme.shapes.extraLarge,
+            icon = {
+                TonalIcon(
+                    icon = Icons.Filled.Dns,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    size = 44.dp
+                )
+            },
+            title = {
+                Text(
+                    "Seu DNS privado já filtra",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    "O Android usa primeiro o DNS privado do aparelho. Com os dois ligados, " +
+                        "a internet pode parar de funcionar (\"não foi possível acessar o servidor DNS privado\").\n\n" +
+                        "Para usar o filtro do app, deixe o DNS privado em Automático. " +
+                        "Para manter o seu DNS, deixe a VPN do app desligada — os limites e as " +
+                        "estatísticas continuam funcionando."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDnsConflict = false
+                        startVpnNow()
+                    },
+                    shape = CircleShape
+                ) { Text("Ativar mesmo assim") }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        showDnsConflict = false
+                        context.openPrivateDnsSettings()
+                    },
+                    shape = CircleShape
+                ) { Text("Ajustar DNS") }
+            }
         )
     }
 
