@@ -15,6 +15,7 @@ import android.content.Context
 import android.content.Intent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -45,8 +46,21 @@ class SitesViewModel @Inject constructor(
     private val _selectedSite = MutableStateFlow<BlockedSite?>(null)
     val selectedSite: StateFlow<BlockedSite?> = _selectedSite
 
+    /** Dominios ja cadastrados (sem o prefixo "*."), para evitar duplicatas nas sugestoes. */
+    private val _existingDomains = MutableStateFlow<Set<String>>(emptySet())
+    val existingDomains: StateFlow<Set<String>> = _existingDomains
+
     init {
         loadSitesWithData()
+        observeExistingDomains()
+    }
+
+    private fun observeExistingDomains() {
+        viewModelScope.launch {
+            siteRepository.getAllSites().collect { sites ->
+                _existingDomains.value = sites.map { it.domain.removePrefix("*.") }.toSet()
+            }
+        }
     }
 
     private var loadJob: kotlinx.coroutines.Job? = null
@@ -108,7 +122,7 @@ class SitesViewModel @Inject constructor(
                         (_selectedCategory.value == null ||
                             SitePresets.CATEGORIES.firstOrNull { it.name == _selectedCategory.value }
                                 ?.sites
-                                ?.any { it.domain == siteData.site.domain } == true)
+                                ?.any { it.domain == siteData.site.domain.removePrefix("*.") } == true)
                     }
                 }.collect { list ->
                     _sitesWithData.value = list
@@ -124,6 +138,7 @@ class SitesViewModel @Inject constructor(
         if (domain.isBlank()) return
         viewModelScope.launch {
             val normalized = normalizeDomain(domain, blockSubdomains)
+            if (normalized.removePrefix("*.") in _existingDomains.value) return@launch
             val site = BlockedSite(
                 domain = normalized,
                 blockSubdomains = blockSubdomains,
@@ -135,9 +150,39 @@ class SitesViewModel @Inject constructor(
         }
     }
 
+    /** Adiciona varios sites de uma vez (ex.: "Adicionar todos" de uma categoria). */
+    fun addSites(entries: List<Pair<String, Boolean>>) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            val existing = _existingDomains.value.toMutableSet()
+            entries.forEach { (domain, blockSubdomains) ->
+                if (domain.isBlank()) return@forEach
+                val normalized = normalizeDomain(domain, blockSubdomains)
+                val base = normalized.removePrefix("*.")
+                if (!existing.add(base)) return@forEach
+                val site = BlockedSite(
+                    domain = normalized,
+                    blockSubdomains = blockSubdomains,
+                    isEnabled = true
+                )
+                siteRepository.upsertSite(site)
+                siteRepository.upsertSchedules(SiteSchedule.createDefault(normalized))
+            }
+            refreshDns()
+        }
+    }
+
     fun removeSite(domain: String) {
         viewModelScope.launch {
             siteRepository.deleteSite(domain)
+            refreshDns()
+        }
+    }
+
+    fun removeSites(domains: List<String>) {
+        if (domains.isEmpty()) return
+        viewModelScope.launch {
+            domains.forEach { siteRepository.deleteSite(it) }
             refreshDns()
         }
     }
@@ -148,6 +193,20 @@ class SitesViewModel @Inject constructor(
                 siteRepository.upsertSite(site.copy(isEnabled = enabled, updatedAt = System.currentTimeMillis()))
                 refreshDns()
             }
+        }
+    }
+
+    fun setSitesEnabled(domains: List<String>, enabled: Boolean) {
+        if (domains.isEmpty()) return
+        viewModelScope.launch {
+            domains.forEach { domain ->
+                siteRepository.getSite(domain).first()?.let { site ->
+                    siteRepository.upsertSite(
+                        site.copy(isEnabled = enabled, updatedAt = System.currentTimeMillis())
+                    )
+                }
+            }
+            refreshDns()
         }
     }
 

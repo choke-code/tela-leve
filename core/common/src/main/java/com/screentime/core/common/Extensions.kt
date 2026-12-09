@@ -94,6 +94,42 @@ fun Context.openSamsungNeverSleepingSettings() {
     }
 }
 
+/**
+ * Modo do DNS privado do sistema: "off", "opportunistic" ou "hostname".
+ * Retorna null quando o aparelho nao expoe a configuracao.
+ */
+fun Context.privateDnsMode(): String? = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        Settings.Global.getString(contentResolver, "private_dns_mode")
+    } else {
+        null
+    }
+}.getOrNull()
+
+/**
+ * DNS privado fixo (DoT com hostname). Nesse modo o Android pode resolver
+ * nomes por conta propria, por fora da VPN local usada pelo filtro de sites.
+ */
+fun Context.isPrivateDnsStrict(): Boolean = privateDnsMode() == "hostname"
+
+fun Context.openPrivateDnsSettings() {
+    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        // Acao nao exposta em Settings; o Android usa este literal desde o Pie.
+        Intent("android.settings.PRIVATE_DNS_SETTINGS")
+    } else {
+        Intent(Settings.ACTION_WIRELESS_SETTINGS)
+    }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { startActivity(intent) }
+        .onFailure {
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_WIRELESS_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+}
+
 fun Context.getAppLabel(packageName: String): String {
     return try {
         packageManager.getApplicationLabel(
