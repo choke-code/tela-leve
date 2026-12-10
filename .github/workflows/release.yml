@@ -66,10 +66,12 @@ jobs:
           KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            mkdir -p "$HOME/.android"
-            printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-            keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey > /dev/null
-            echo "Keystore estavel instalado."
+            mkdir -p "$RUNNER_TEMP/signing"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing/update.jks"
+            keytool -list -keystore "$RUNNER_TEMP/signing/update.jks" -storepass android -alias androiddebugkey > /dev/null
+            echo "SCREENTIME_KEYSTORE=$RUNNER_TEMP/signing/update.jks" >> "$GITHUB_ENV"
+            echo "Keystore estavel instalado:"
+            keytool -list -v -keystore "$RUNNER_TEMP/signing/update.jks" -storepass android -alias androiddebugkey | grep -E "SHA256:" || true
           else
             echo "::warning::DEBUG_KEYSTORE_BASE64 ausente; o APK saira com assinatura aleatoria."
           fi
@@ -84,7 +86,13 @@ jobs:
             echo "APK size: $(du -h "$APK_PATH" | cut -f1)"
             echo "APK sha256: $(sha256sum "$APK_PATH" | cut -d' ' -f1)"
             echo "Signer:"
-            apksigner verify --print-certs "$APK_PATH" | grep -E "SHA-256 digest" || true
+            SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+            APKSIGNER="$SDK_DIR/build-tools/35.0.0/apksigner"
+            if [ -x "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --print-certs "$APK_PATH" | grep -E "SHA-256 digest" || true
+            else
+              echo "apksigner nao encontrado em $APKSIGNER"
+            fi
           else
             echo "APK not found!"
             exit 1

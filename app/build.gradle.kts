@@ -22,10 +22,32 @@ android {
         }
     }
 
+    /*
+     * Assinatura estavel do CI: o caminho do keystore vem por variavel de
+     * ambiente (preenchida a partir de um secret). Sem isso, cada execucao do
+     * GitHub Actions criava um debug.keystore aleatorio e o "instalar por cima"
+     * falhava com INSTALL_FAILED_UPDATE_INCOMPATIBLE -- o usuario tinha que
+     * desinstalar e perdia os dados.
+     */
+    val stableKeystore = System.getenv("SCREENTIME_KEYSTORE")
+    if (stableKeystore != null && file(stableKeystore).exists()) {
+        signingConfigs {
+            create("stable") {
+                storeFile = file(stableKeystore)
+                storePassword = System.getenv("SCREENTIME_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("SCREENTIME_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("SCREENTIME_KEY_PASSWORD") ?: "android"
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
+            // No CI a chave de assinatura vem de SCREENTIME_KEYSTORE (secret do
+            // GitHub). Sem ela cai no debug.keystore local, como sempre.
+            signingConfigs.findByName("stable")?.let { signingConfig = it }
         }
         release {
             isMinifyEnabled = false
