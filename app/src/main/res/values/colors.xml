@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Brand colors -->
-    <color name="brand_green">#2E7D32</color>
-    <color name="brand_green_light">#4CAF50</color>
-    <color name="brand_green_dark">#1B5E20</color>
-    <color name="brand_accent">#FF9800</color>
-    
+    <!-- Brand colors (azul claro + azul escuro) -->
+    <color name="brand_blue">#1B5E9E</color>
+    <color name="brand_blue_light">#9CC6F2</color>
+    <color name="brand_blue_dark">#0E3F6B</color>
+    <color name="brand_accent">#4A7FB5</color>
+    <color name="brand_glow">#A8D2FF</color>
+
     <!-- Splash -->
-    <color name="splash_background">#FAFAFA</color>
+    <color name="splash_background">#F3F7FC</color>
 </resources>

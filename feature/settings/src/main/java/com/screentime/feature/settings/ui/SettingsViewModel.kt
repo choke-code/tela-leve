@@ -11,6 +11,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.screentime.core.common.Constants
+import com.screentime.core.common.SelfBatteryUsage
 import com.screentime.core.common.canDrawOverlays
 import com.screentime.core.common.isBatteryOptimizationIgnored
 import com.screentime.core.common.isUsageStatsPermissionGranted
@@ -67,6 +68,10 @@ class SettingsViewModel @Inject constructor(
     
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
+
+    /** Consumo do proprio app em bateria (estimado pelo tempo de CPU). */
+    private val _selfUsage = MutableStateFlow(SelfBatteryUsage.Report.EMPTY)
+    val selfUsage: StateFlow<SelfBatteryUsage.Report> = _selfUsage
     
     private val _exportImportError = MutableStateFlow<String?>(null)
     val exportImportError: StateFlow<String?> = _exportImportError
@@ -109,6 +114,20 @@ class SettingsViewModel @Inject constructor(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val nm = context.getSystemService(android.app.NotificationManager::class.java)
             _notificationsGranted.value = nm.areNotificationsEnabled()
+        }
+
+        refreshSelfUsage()
+    }
+
+    /**
+     * Fecha a amostra em andamento (tempo de CPU desde a ultima leitura) e
+     * publica os totais de 24h, 7 e 30 dias. O relogio de CPU e do processo,
+     * entao esta tela tambem conta o proprio tempo de uso da interface.
+     */
+    private fun refreshSelfUsage() {
+        runCatching {
+            SelfBatteryUsage.record(context)
+            _selfUsage.value = SelfBatteryUsage.report(context)
         }
     }
     

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BedtimeOff
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.screentime.core.common.Constants
+import com.screentime.core.common.SelfBatteryUsage
 import com.screentime.core.ui.component.GroupDivider
 import com.screentime.core.ui.component.LeveHeader
 import com.screentime.core.ui.component.NoticeCard
@@ -71,6 +73,7 @@ import com.screentime.core.ui.component.StatusPill
 import com.screentime.core.ui.component.SwitchItem
 import com.screentime.core.ui.component.TonalIcon
 import java.io.File
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -91,6 +94,7 @@ fun SettingsScreen(
     val notificationsGranted by viewModel.notificationsGranted.collectAsStateWithLifecycle()
     val exportImportError by viewModel.exportImportError.collectAsStateWithLifecycle()
     val exportImportSuccess by viewModel.exportImportSuccess.collectAsStateWithLifecycle()
+    val selfUsage by viewModel.selfUsage.collectAsStateWithLifecycle()
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -305,6 +309,39 @@ fun SettingsScreen(
                 }
             }
 
+            item { SectionLabel("Consumo do app") }
+            item {
+                SettingsGroup {
+                    SelfUsageRow(
+                        title = "Últimas 24 horas",
+                        period = selfUsage.last24h,
+                        hasData = selfUsage.hasData
+                    )
+                    GroupDivider()
+                    SelfUsageRow(
+                        title = "Últimos 7 dias",
+                        period = selfUsage.last7d,
+                        hasData = selfUsage.hasData
+                    )
+                    GroupDivider()
+                    SelfUsageRow(
+                        title = "Últimos 30 dias",
+                        period = selfUsage.last30d,
+                        hasData = selfUsage.hasData
+                    )
+                }
+            }
+            item {
+                Text(
+                    text = "Estimativa pelo tempo de CPU do Tela Leve " +
+                        "(referência de ${SelfBatteryUsage.REFERENCE_CAPACITY_MAH.toInt()} mAh). " +
+                        "O Android não libera o consumo exato por app.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp)
+                )
+            }
+
             item { SectionLabel("Sobre") }
             item {
                 SettingsGroup {
@@ -490,6 +527,91 @@ private fun SectionLabel(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
         modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 2.dp)
     )
+}
+
+/* ------------------------------------------------------------------------- */
+/* Consumo do proprio app (estimativa pelo tempo de CPU)                      */
+/* ------------------------------------------------------------------------- */
+
+private val PtBr: Locale = Locale("pt", "BR")
+
+@Composable
+private fun SelfUsageRow(
+    title: String,
+    period: SelfBatteryUsage.Period,
+    hasData: Boolean
+) {
+    val colors = MaterialTheme.colorScheme
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TonalIcon(
+            icon = Icons.Filled.BatteryChargingFull,
+            tint = colors.primary,
+            size = 38.dp
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (hasData) {
+                    "${formatCpuTime(period.cpuMillis)} de CPU · " +
+                        "${formatBatteryPercent(period.percent)} da bateria"
+                } else {
+                    "Aguardando dados"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = if (hasData) formatMilliAmps(period.estimatedMah) else "—",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (hasData) colors.primary else colors.onSurfaceVariant
+        )
+    }
+}
+
+/** mAh com a precisao que faz sentido em numeros pequenos. */
+private fun formatMilliAmps(mah: Float): String = when {
+    mah < 0.1f -> "<0,1 mAh"
+    mah < 10f -> String.format(PtBr, "%.1f mAh", mah)
+    else -> String.format(PtBr, "%.0f mAh", mah)
+}
+
+private fun formatBatteryPercent(percent: Float): String = when {
+    percent < 0.01f -> "<0,01%"
+    percent < 1f -> String.format(PtBr, "%.2f%%", percent)
+    percent < 10f -> String.format(PtBr, "%.1f%%", percent)
+    else -> String.format(PtBr, "%.0f%%", percent)
+}
+
+private fun formatCpuTime(millis: Long): String {
+    val seconds = millis / 1000
+    return when {
+        seconds < 1 -> "<1 s"
+        seconds < 60 -> "$seconds s"
+        seconds < 3600 -> {
+            val minutes = seconds / 60
+            val rest = seconds % 60
+            if (rest == 0L) "$minutes min" else "$minutes min $rest s"
+        }
+        else -> {
+            val hours = seconds / 3600
+            val minutes = (seconds % 3600) / 60
+            if (minutes == 0L) "$hours h" else "$hours h $minutes min"
+        }
+    }
 }
 
 @Composable

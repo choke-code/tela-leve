@@ -29,103 +29,104 @@ import androidx.core.view.WindowCompat
  * superficies em camadas, bastante respiro) combinada com minimalismo premium
  * (paleta contida, tipografia editorial, profundidade sutil em vez de sombras).
  *
- * Personalidade: serena, confiavel, artesanal. O verde-pinho profundo e a cor
- * de marca; areia quente aparece so em momentos de destaque. Nada de gradientes
- * chamativos ou cartoes iguais em toda parte.
+ * Personalidade: serena, confiavel, artesanal. O azul-oceano profundo e a cor
+ * de marca; superficies em azul claro (quase branco no claro, azul-noite no
+ * escuro) carregam o resto. O tom petroleo existe so para dar profundidade a
+ * poucos detalhes. Nada de gradientes chamativos ou cartoes iguais em toda parte.
  */
 
 // ------- Paleta base (nao use direto nas telas; use MaterialTheme.colorScheme) -------
-private val Pine = Color(0xFF2F6B57)
-private val PineDeep = Color(0xFF1E4A3B)
-private val PineSoft = Color(0xFF8FC9AE)
-private val Sand = Color(0xFFC08A4E)
-private val SandSoft = Color(0xFFE0B784)
-private val Sky = Color(0xFF5D7E96)
-private val Clay = Color(0xFFB8533F)
+private val Ocean = Color(0xFF1B5E9E)        // azul escuro de marca
+private val OceanDeep = Color(0xFF0E3F6B)    // azul quase noite
+private val OceanSoft = Color(0xFF9CC6F2)    // azul claro (modo escuro)
+private val Azure = Color(0xFF4A7FB5)        // azul medio
+private val AzureSoft = Color(0xFFA9C6E2)
+private val Lagoon = Color(0xFF2A7E9C)       // petroleo, profundidade
+private val Clay = Color(0xFFB3261E)         // erro
 
 private val LightColorScheme = lightColorScheme(
-    primary = Pine,
+    primary = Ocean,
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCEAE3),
-    onPrimaryContainer = Color(0xFF16352A),
+    primaryContainer = Color(0xFFD7E7FA),
+    onPrimaryContainer = Color(0xFF0B2F52),
 
-    secondary = Sand,
+    secondary = Azure,
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF6E8D8),
-    onSecondaryContainer = Color(0xFF4A2F12),
+    secondaryContainer = Color(0xFFE1EDFA),
+    onSecondaryContainer = Color(0xFF123A5C),
 
-    tertiary = Sky,
+    tertiary = Lagoon,
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFDEE9F0),
-    onTertiaryContainer = Color(0xFF1E3543),
+    tertiaryContainer = Color(0xFFD5EDF6),
+    onTertiaryContainer = Color(0xFF073543),
 
     error = Clay,
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFF7E1DC),
-    onErrorContainer = Color(0xFF5B1F15),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
 
-    background = Color(0xFFF4F5F7),
-    onBackground = Color(0xFF171C19),
+    background = Color(0xFFF3F7FC),
+    onBackground = Color(0xFF0F1B28),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF171C19),
-    surfaceVariant = Color(0xFFEDF0F2),
-    onSurfaceVariant = Color(0xFF5A6360),
-    surfaceTint = Pine,
+    onSurface = Color(0xFF0F1B28),
+    surfaceVariant = Color(0xFFE6EEF7),
+    onSurfaceVariant = Color(0xFF47566B),
+    surfaceTint = Ocean,
 
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFBFC),
-    surfaceContainer = Color(0xFFF1F3F5),
-    surfaceContainerHigh = Color(0xFFEBEEF1),
-    surfaceContainerHighest = Color(0xFFE4E8EB),
+    surfaceContainerLow = Color(0xFFFAFCFF),
+    surfaceContainer = Color(0xFFEFF4FA),
+    surfaceContainerHigh = Color(0xFFE9F0F8),
+    surfaceContainerHighest = Color(0xFFE1EAF4),
 
-    outline = Color(0xFF8A938F),
-    outlineVariant = Color(0xFFE1E6E3),
-    inverseSurface = Color(0xFF2B322E),
-    inverseOnSurface = Color(0xFFEFF2EF),
-    inversePrimary = PineSoft,
+    outline = Color(0xFF7B8A9C),
+    outlineVariant = Color(0xFFDAE4EF),
+    inverseSurface = Color(0xFF21303F),
+    inverseOnSurface = Color(0xFFE9F1F9),
+    inversePrimary = OceanSoft,
     scrim = Color(0xFF000000)
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = PineSoft,
-    onPrimary = Color(0xFF0F2A20),
-    primaryContainer = Color(0xFF234436),
-    onPrimaryContainer = Color(0xFFCBE9DA),
+    primary = OceanSoft,
+    onPrimary = Color(0xFF06294B),
+    primaryContainer = Color(0xFF0F3F6A),
+    onPrimaryContainer = Color(0xFFD3E6FF),
 
-    secondary = SandSoft,
-    onSecondary = Color(0xFF3C2A14),
-    secondaryContainer = Color(0xFF4A3722),
-    onSecondaryContainer = Color(0xFFF7E3CB),
+    secondary = AzureSoft,
+    onSecondary = Color(0xFF0D2C44),
+    secondaryContainer = Color(0xFF22415C),
+    onSecondaryContainer = Color(0xFFD5E7F7),
 
-    tertiary = Color(0xFFA3C0D4),
-    onTertiary = Color(0xFF16262F),
-    tertiaryContainer = Color(0xFF2B4454),
-    onTertiaryContainer = Color(0xFFD6E6F1),
+    tertiary = Color(0xFF86CFE6),
+    onTertiary = Color(0xFF00323F),
+    tertiaryContainer = Color(0xFF124A5B),
+    onTertiaryContainer = Color(0xFFC4EDF9),
 
-    error = Color(0xFFF0A99B),
-    onError = Color(0xFF4A150C),
-    errorContainer = Color(0xFF4A241C),
-    onErrorContainer = Color(0xFFF7DAD3),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
 
-    background = Color(0xFF0D100F),
-    onBackground = Color(0xFFE7ECE8),
-    surface = Color(0xFF141917),
-    onSurface = Color(0xFFE7ECE8),
-    surfaceVariant = Color(0xFF232A26),
-    onSurfaceVariant = Color(0xFFA9B2AD),
-    surfaceTint = PineSoft,
+    background = Color(0xFF0B1119),
+    onBackground = Color(0xFFE2EAF3),
+    surface = Color(0xFF111823),
+    onSurface = Color(0xFFE2EAF3),
+    surfaceVariant = Color(0xFF1E2A36),
+    onSurfaceVariant = Color(0xFFA7B6C6),
+    surfaceTint = OceanSoft,
 
-    surfaceContainerLowest = Color(0xFF0A0D0C),
-    surfaceContainerLow = Color(0xFF161B19),
-    surfaceContainer = Color(0xFF1B211E),
-    surfaceContainerHigh = Color(0xFF222925),
-    surfaceContainerHighest = Color(0xFF2A322D),
+    surfaceContainerLowest = Color(0xFF070C12),
+    surfaceContainerLow = Color(0xFF121A24),
+    surfaceContainer = Color(0xFF16202B),
+    surfaceContainerHigh = Color(0xFF1C2733),
+    surfaceContainerHighest = Color(0xFF23303D),
 
-    outline = Color(0xFF717A75),
-    outlineVariant = Color(0xFF2C332F),
-    inverseSurface = Color(0xFFE7ECE8),
-    inverseOnSurface = Color(0xFF2B322E),
-    inversePrimary = Pine,
+    outline = Color(0xFF71869A),
+    outlineVariant = Color(0xFF25313D),
+    inverseSurface = Color(0xFFE2EAF3),
+    inverseOnSurface = Color(0xFF1C2833),
+    inversePrimary = Ocean,
     scrim = Color(0xFF000000)
 )
 
@@ -261,14 +262,14 @@ object LeveSpacing {
 
 /* Compatibilidade com telas existentes. */
 object BrandColors {
-    val Green = Pine
-    val GreenLight = PineSoft
-    val GreenDark = PineDeep
-    val Accent = Sand
-    val Success = Pine
-    val Warning = Sand
-    val Info = Sky
+    val Green = Ocean
+    val GreenLight = OceanSoft
+    val GreenDark = OceanDeep
+    val Accent = Azure
+    val Success = Color(0xFF2E7D5B)
+    val Warning = Color(0xFFB26B1F)
+    val Info = Lagoon
     val Danger = Clay
-    val Ink = Color(0xFF171C19)
-    val Mist = Color(0xFFF4F5F7)
+    val Ink = Color(0xFF0F1B28)
+    val Mist = Color(0xFFF3F7FC)
 }

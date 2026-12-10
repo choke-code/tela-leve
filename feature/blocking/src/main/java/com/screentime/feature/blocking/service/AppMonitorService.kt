@@ -45,7 +45,14 @@ class AppMonitorService : Service() {
     companion object {
         private const val TAG = "AppMonitorService"
         private const val NOTIFICATION_ID = 1001
-        private const val CHANNEL_ID = "app_monitor"
+        /**
+         * Canal novo (o antigo, "app_monitor", tinha importancia LOW e nao pode
+         * ser rebaixado depois de criado). O "_v2" nasce como IMPORTANCE_MIN:
+         * silencioso, sem icone na barra de status e escondido da tela de
+         * bloqueio -- o Android ainda exige a notificacao do foreground service.
+         */
+        private const val CHANNEL_ID = "app_monitor_v2"
+        private const val CHANNEL_ID_LEGACY = "app_monitor"
         private const val CHANNEL_LIMITS = "app_limits"
 
         // Os eventos de uso vem com horario; consultar a cada 2s nao perde
@@ -102,6 +109,7 @@ class AppMonitorService : Service() {
     private var currentSessionStart: Long = 0
     private var lastProcessedEventTime: Long = 0
     private var lastCheckpointTime: Long = 0
+    private var lastSelfUsageSample: Long = 0
 
     private val prefs by lazy {
         getSharedPreferences(com.screentime.core.common.Constants.PREFS_NAME, Context.MODE_PRIVATE)
@@ -257,6 +265,7 @@ class AppMonitorService : Service() {
                 lastQueryTime = now
                 if (events != null) processUsageEvents(events, now)
                 checkpointSession(now)
+                sampleSelfUsage(now)
                 persistState()
                 delay(POLL_INTERVAL_MS)
             } catch (e: CancellationException) {
@@ -282,6 +291,17 @@ class AppMonitorService : Service() {
         if (delta < CHECKPOINT_INTERVAL_MS) return
         recordUsage(pkg, now, delta, countLaunch = false)
         lastCheckpointTime = now
+    }
+
+    /**
+     * Alimenta o relatorio de consumo do proprio app (Ajustes > Consumo do app).
+     * Uma amostra por minuto basta: o relogio de CPU e cumulativo, entao nada
+     * se perde entre amostras -- so a atribuicao para a hora certa.
+     */
+    private fun sampleSelfUsage(now: Long) {
+        if (now - lastSelfUsageSample < 60_000L) return
+        lastSelfUsageSample = now
+        runCatching { com.screentime.core.common.SelfBatteryUsage.record(this) }
     }
 
     private suspend fun processUsageEvents(events: UsageEvents, now: Long) {
@@ -480,13 +500,18 @@ class AppMonitorService : Service() {
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Tela Leve")
-            .setContentText("Monitorando uso de apps...")
+            .setContentText("Acompanhando seu tempo de tela")
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setLocalOnly(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
     private fun createNotificationChannels() {
@@ -494,11 +519,14 @@ class AppMonitorService : Service() {
             val manager = getSystemService(NotificationManager::class.java)
             val monitor = NotificationChannel(
                 CHANNEL_ID,
-                "Monitoramento de apps",
-                NotificationManager.IMPORTANCE_LOW
+                "Tela Leve ativo",
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Mantem o monitoramento de tempo de uso ativo"
+                description = "Aviso minimo exigido pelo Android para o monitoramento continuar"
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                setLockscreenVisibility(Notification.VISIBILITY_SECRET)
             }
             val limits = NotificationChannel(
                 CHANNEL_LIMITS,
@@ -509,6 +537,8 @@ class AppMonitorService : Service() {
             }
             manager.createNotificationChannel(monitor)
             manager.createNotificationChannel(limits)
+            // Canal antigo (importancia baixa, aparecia na barra). Sai de cena.
+            runCatching { manager.deleteNotificationChannel(CHANNEL_ID_LEGACY) }
         }
     }
 

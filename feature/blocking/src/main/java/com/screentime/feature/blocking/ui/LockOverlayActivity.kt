@@ -1,4 +1,4 @@
-﻿package com.screentime.feature.blocking.ui
+package com.screentime.feature.blocking.ui
 
 import android.os.Bundle
 import android.view.WindowManager
@@ -102,10 +102,10 @@ class LockOverlayActivity : ComponentActivity() {
     }
 }
 
-private val Ink = Color(0xFF0C100F)
-private val InkLift = Color(0xFF17231E)
-private val SoftWhite = Color(0xFFF2F6F3)
-private val Mint = Color(0xFF8FC9AE)
+private val Ink = Color(0xFF08111C)
+private val InkLift = Color(0xFF13233A)
+private val SoftWhite = Color(0xFFEDF3FA)
+private val Halo = Color(0xFF9CC6F2)
 
 @Composable
 fun LockOverlayContent(
@@ -161,7 +161,7 @@ fun LockOverlayContent(
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(Mint.copy(alpha = 0.16f), Color.Transparent),
+                        colors = listOf(Halo.copy(alpha = 0.16f), Color.Transparent),
                         radius = 900f
                     )
                 )
@@ -197,7 +197,7 @@ fun LockOverlayContent(
                         Icon(
                             imageVector = Icons.Filled.Apps,
                             contentDescription = null,
-                            tint = Mint,
+                            tint = Halo,
                             modifier = Modifier.size(44.dp)
                         )
                     }
@@ -206,7 +206,7 @@ fun LockOverlayContent(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Mint),
+                        .background(Halo),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -258,7 +258,7 @@ fun LockOverlayContent(
                         .height(56.dp),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Mint,
+                        containerColor = Halo,
                         contentColor = Ink
                     )
                 ) {

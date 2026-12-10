@@ -46,7 +46,13 @@ class DnsVpnService : VpnService() {
     companion object {
         private const val TAG = "DnsVpnService"
         private const val NOTIFICATION_ID = 1002
-        private const val CHANNEL_ID = "vpn_service"
+        /**
+         * Canal novo ("_v2") com IMPORTANCE_MIN: sem som, sem icone na barra e
+         * escondido da tela de bloqueio. A VPN continua avisada pelo icone de
+         * chave do proprio Android, que nao depende do app.
+         */
+        private const val CHANNEL_ID = "vpn_service_v2"
+        private const val CHANNEL_ID_LEGACY = "vpn_service"
 
         private const val VPN_ADDRESS = "10.111.222.1"
         private const val VPN_DNS = "10.111.222.2"
@@ -465,12 +471,18 @@ class DnsVpnService : VpnService() {
 
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Filtro de sites ativo")
-            .setContentText("Bloqueio de dominios por DNS em execucao")
+            .setContentTitle("Tela Leve")
+            .setContentText("Filtro de sites ativo")
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setLocalOnly(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
     private fun createNotificationChannel() {
@@ -478,13 +490,17 @@ class DnsVpnService : VpnService() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Filtro de sites",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Mantem o filtro DNS ativo"
+                description = "Aviso minimo exigido pelo Android para o filtro DNS continuar"
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                setLockscreenVisibility(Notification.VISIBILITY_SECRET)
             }
-            getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(channel)
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+            runCatching { manager.deleteNotificationChannel(CHANNEL_ID_LEGACY) }
         }
     }
 }
