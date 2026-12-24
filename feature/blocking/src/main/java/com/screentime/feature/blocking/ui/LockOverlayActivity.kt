@@ -29,9 +29,12 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.screentime.core.ui.theme.LeveMotion
 import com.screentime.core.ui.theme.ScreenTimeTheme
 import kotlinx.coroutines.delay
 
@@ -107,6 +109,7 @@ private val InkLift = Color(0xFF13233A)
 private val SoftWhite = Color(0xFFEDF3FA)
 private val Halo = Color(0xFF9CC6F2)
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LockOverlayContent(
     packageName: String,
@@ -139,7 +142,7 @@ fun LockOverlayContent(
 
     val entrance by animateFloatAsState(
         targetValue = if (showButton) 1f else 0.92f,
-        animationSpec = LeveMotion.spatialSlow,
+        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
         label = "lockEntrance"
     )
 
@@ -180,8 +183,8 @@ fun LockOverlayContent(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(104.dp)
-                        .clip(RoundedCornerShape(32.dp))
+                        .size(112.dp)
+                        .clip(MaterialShapes.Cookie9Sided.toShape())
                         .background(Color.White.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -222,7 +225,7 @@ fun LockOverlayContent(
 
             Text(
                 text = "Tempo esgotado",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineLargeEmphasized,
                 color = SoftWhite,
                 textAlign = TextAlign.Center
             )
@@ -246,8 +249,8 @@ fun LockOverlayContent(
 
             AnimatedVisibility(
                 visible = showButton,
-                enter = fadeIn(LeveMotion.effects) + scaleIn(
-                    animationSpec = LeveMotion.spatial,
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + scaleIn(
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
                     initialScale = 0.9f
                 )
             ) {
@@ -255,8 +258,8 @@ fun LockOverlayContent(
                     onClick = onGoHome,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp),
-                    shape = CircleShape,
+                        .height(58.dp),
+                    shape = MaterialShapes.Pill.toShape(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Halo,
                         contentColor = Ink
@@ -274,7 +277,7 @@ fun LockOverlayContent(
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
                             text = "Voltar ao inicio",
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                             fontSize = 16.sp
                         )
                     }

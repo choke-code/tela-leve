@@ -16,7 +16,9 @@ import androidx.lifecycle.viewModelScope
 import com.screentime.core.common.Constants
 import com.screentime.core.common.canDrawOverlays
 import com.screentime.core.common.isBatteryOptimizationIgnored
+import com.screentime.core.common.isMonitorAccessibilityEnabled
 import com.screentime.core.common.isUsageStatsPermissionGranted
+import com.screentime.core.common.openAccessibilitySettings
 import com.screentime.core.common.openBatteryOptimizationSettings
 import com.screentime.core.common.openOverlaySettings
 import com.screentime.core.common.openSamsungNeverSleepingSettings
@@ -46,16 +48,18 @@ class MainViewModel @Inject constructor(
     private val _overlayGranted = MutableStateFlow(false)
     private val _batteryOptimized = MutableStateFlow(true)
     private val _notificationsGranted = MutableStateFlow(true)
+    private val _accessibilityGranted = MutableStateFlow(false)
 
     val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted
     val overlayGranted: StateFlow<Boolean> = _overlayGranted
     val batteryOptimized: StateFlow<Boolean> = _batteryOptimized
     val notificationsGranted: StateFlow<Boolean> = _notificationsGranted
+    val accessibilityGranted: StateFlow<Boolean> = _accessibilityGranted
 
     // Combined: all critical permissions granted?
     val allCriticalPermissionsGranted = combine(
-        _usageAccessGranted, _overlayGranted, _batteryOptimized.map { !it }
-    ) { usage, overlay, battery -> usage && overlay && battery }
+        _usageAccessGranted, _overlayGranted, _batteryOptimized.map { !it }, _accessibilityGranted
+    ) { usage, overlay, battery, accessibility -> usage && overlay && battery && accessibility }
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(), false)
 
     // First run
@@ -76,6 +80,7 @@ class MainViewModel @Inject constructor(
             _usageAccessGranted.value = context.isUsageStatsPermissionGranted()
             _overlayGranted.value = context.canDrawOverlays()
             _batteryOptimized.value = !context.isBatteryOptimizationIgnored()
+            _accessibilityGranted.value = context.isMonitorAccessibilityEnabled()
             // Notifications - assume granted for now, check on Android 13+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val nm = context.getSystemService(android.app.NotificationManager::class.java)
@@ -100,6 +105,7 @@ class MainViewModel @Inject constructor(
     // Permission actions
     fun openUsageAccessSettings() = context.openUsageAccessSettings()
     fun openOverlaySettings() = context.openOverlaySettings()
+    fun openAccessibilitySettings() = context.openAccessibilitySettings()
     fun openBatteryOptimizationSettings() = context.openBatteryOptimizationSettings()
     fun requestIgnoreBatteryOptimizations() = context.requestIgnoreBatteryOptimizations()
     fun openSamsungNeverSleepingSettings() = context.openSamsungNeverSleepingSettings()

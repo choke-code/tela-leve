@@ -14,7 +14,9 @@ import com.screentime.core.common.Constants
 import com.screentime.core.common.SelfBatteryUsage
 import com.screentime.core.common.canDrawOverlays
 import com.screentime.core.common.isBatteryOptimizationIgnored
+import com.screentime.core.common.isMonitorAccessibilityEnabled
 import com.screentime.core.common.isUsageStatsPermissionGranted
+import com.screentime.core.common.openAccessibilitySettings
 import com.screentime.core.common.openBatteryOptimizationSettings
 import com.screentime.core.common.openOverlaySettings
 import com.screentime.core.common.openSamsungNeverSleepingSettings
@@ -41,11 +43,13 @@ class SettingsViewModel @Inject constructor(
     private val _overlayGranted = MutableStateFlow(false)
     private val _batteryOptimized = MutableStateFlow(true)
     private val _notificationsGranted = MutableStateFlow(true)
+    private val _accessibilityGranted = MutableStateFlow(false)
     
     val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted
     val overlayGranted: StateFlow<Boolean> = _overlayGranted
     val batteryOptimized: StateFlow<Boolean> = _batteryOptimized
     val notificationsGranted: StateFlow<Boolean> = _notificationsGranted
+    val accessibilityGranted: StateFlow<Boolean> = _accessibilityGranted
     
     // Settings
     private val _monitoringEnabled = MutableStateFlow(true)
@@ -110,6 +114,7 @@ class SettingsViewModel @Inject constructor(
         _usageAccessGranted.value = context.isUsageStatsPermissionGranted()
         _overlayGranted.value = context.canDrawOverlays()
         _batteryOptimized.value = !context.isBatteryOptimizationIgnored()
+        _accessibilityGranted.value = context.isMonitorAccessibilityEnabled()
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val nm = context.getSystemService(android.app.NotificationManager::class.java)
@@ -134,6 +139,7 @@ class SettingsViewModel @Inject constructor(
     // Permission actions
     fun openUsageAccessSettings() = context.openUsageAccessSettings()
     fun openOverlaySettings() = context.openOverlaySettings()
+    fun openAccessibilitySettings() = context.openAccessibilitySettings()
     fun openBatteryOptimizationSettings() = context.openBatteryOptimizationSettings()
     fun requestIgnoreBatteryOptimizations() = context.requestIgnoreBatteryOptimizations()
     fun openSamsungNeverSleepingSettings() = context.openSamsungNeverSleepingSettings()
@@ -147,17 +153,10 @@ class SettingsViewModel @Inject constructor(
     
     // Settings actions
     fun setMonitoringEnabled(enabled: Boolean) {
+        // O servico de acessibilidade observa a preferencia monitoring_enabled
+        // (via SharedPreferences) e liga/desliga o loop sozinho.
         viewModelScope.launch {
             settingsRepository.setMonitoringEnabled(enabled)
-            val service = Intent().setClassName(
-                context.packageName,
-                "com.screentime.feature.blocking.service.AppMonitorService"
-            )
-            if (enabled) {
-                androidx.core.content.ContextCompat.startForegroundService(context, service)
-            } else {
-                context.stopService(service)
-            }
         }
     }
     

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BedtimeOff
@@ -39,13 +40,16 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +79,7 @@ import com.screentime.core.ui.component.TonalIcon
 import java.io.File
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
     navController: androidx.navigation.NavController,
@@ -92,6 +97,7 @@ fun SettingsScreen(
     val overlayGranted by viewModel.overlayGranted.collectAsStateWithLifecycle()
     val batteryOptimized by viewModel.batteryOptimized.collectAsStateWithLifecycle()
     val notificationsGranted by viewModel.notificationsGranted.collectAsStateWithLifecycle()
+    val accessibilityGranted by viewModel.accessibilityGranted.collectAsStateWithLifecycle()
     val exportImportError by viewModel.exportImportError.collectAsStateWithLifecycle()
     val exportImportSuccess by viewModel.exportImportSuccess.collectAsStateWithLifecycle()
     val selfUsage by viewModel.selfUsage.collectAsStateWithLifecycle()
@@ -107,7 +113,8 @@ fun SettingsScreen(
         usageAccessGranted,
         overlayGranted,
         !batteryOptimized,
-        notificationsGranted
+        notificationsGranted,
+        accessibilityGranted
     ).count { !it }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -185,6 +192,14 @@ fun SettingsScreen(
                         icon = Icons.Filled.Layers,
                         granted = overlayGranted,
                         onClick = { viewModel.openOverlaySettings() }
+                    )
+                    GroupDivider()
+                    PermissionRow(
+                        title = "Servico de acessibilidade",
+                        subtitle = "Mantem o monitoramento ativo sem notificacao",
+                        icon = Icons.Filled.AccessibilityNew,
+                        granted = accessibilityGranted,
+                        onClick = { viewModel.openAccessibilitySettings() }
                     )
                     GroupDivider()
                     PermissionRow(
@@ -519,11 +534,12 @@ fun SettingsScreen(
 
 /* ------------------------------------------------------------------------- */
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SectionLabel(text: String) {
     Text(
         text = text.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelMediumEmphasized,
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
         modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 2.dp)
     )
@@ -535,6 +551,7 @@ private fun SectionLabel(text: String) {
 
 private val PtBr: Locale = Locale("pt", "BR")
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SelfUsageRow(
     title: String,
@@ -552,13 +569,13 @@ private fun SelfUsageRow(
         TonalIcon(
             icon = Icons.Filled.BatteryChargingFull,
             tint = colors.primary,
-            size = 38.dp
+            size = 40.dp
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmallEmphasized,
                 color = colors.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -576,7 +593,7 @@ private fun SelfUsageRow(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = if (hasData) formatMilliAmps(period.estimatedMah) else "—",
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLargeEmphasized,
             color = if (hasData) colors.primary else colors.onSurfaceVariant
         )
     }
@@ -614,6 +631,7 @@ private fun formatCpuTime(millis: Long): String {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PermissionRow(
     title: String,
@@ -634,13 +652,13 @@ private fun PermissionRow(
         TonalIcon(
             icon = icon,
             tint = if (granted) colors.primary else colors.secondary,
-            size = 38.dp
+            size = 40.dp
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmallEmphasized,
                 color = colors.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -654,31 +672,31 @@ private fun PermissionRow(
         if (granted) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary.copy(alpha = 0.14f)),
+                    .size(30.dp)
+                    .clip(MaterialShapes.Cookie4Sided.toShape())
+                    .background(colors.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Check,
                     contentDescription = "Concedida",
-                    tint = colors.primary,
-                    modifier = Modifier.size(15.dp)
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier.size(17.dp)
                 )
             }
         } else {
             TextButton(onClick = onClick) {
                 Text(
                     text = "Conceder",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.secondary,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    color = colors.secondary
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ThemeOption(text: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -697,7 +715,7 @@ private fun ThemeOption(text: String, selected: Boolean, onClick: () -> Unit) {
         ) {
             Text(
                 text = text,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmallEmphasized,
                 color = if (selected) colors.onPrimaryContainer else colors.onSurface,
                 modifier = Modifier.weight(1f)
             )
@@ -713,6 +731,7 @@ private fun ThemeOption(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun NumberPickerDialog(
     title: String,
@@ -736,9 +755,7 @@ private fun NumberPickerDialog(
             ) {
                 Text(
                     text = "$value$suffix",
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-1).sp,
+                    style = MaterialTheme.typography.displayMediumEmphasized,
                     color = colors.primary
                 )
                 Spacer(modifier = Modifier.height(16.dp))
@@ -760,14 +777,15 @@ private fun NumberPickerDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(value) }, shape = CircleShape) { Text("Salvar") }
+            Button(onClick = { onConfirm(value) }, shape = MaterialShapes.Pill.toShape()) { Text("Salvar") }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss, shape = CircleShape) { Text("Cancelar") }
+            OutlinedButton(onClick = onDismiss, shape = MaterialShapes.Pill.toShape()) { Text("Cancelar") }
         }
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MessageCard(message: String, tone: Color, onDismiss: () -> Unit) {
     Surface(
@@ -786,7 +804,7 @@ private fun MessageCard(message: String, tone: Color, onDismiss: () -> Unit) {
                 color = tone
             )
             TextButton(onClick = onDismiss) {
-                Text("OK", color = tone, style = MaterialTheme.typography.labelMedium)
+                Text("OK", color = tone, style = MaterialTheme.typography.labelMediumEmphasized)
             }
         }
     }

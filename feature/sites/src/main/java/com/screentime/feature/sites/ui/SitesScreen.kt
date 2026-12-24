@@ -49,16 +49,19 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -314,7 +317,7 @@ fun SitesScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = CircleShape,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -631,6 +634,7 @@ fun SitesScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CircleAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -638,11 +642,11 @@ private fun CircleAction(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = CircleShape,
+        shape = MaterialShapes.Cookie9Sided.toShape(),
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
+            .size(48.dp)
+            .clip(MaterialShapes.Cookie9Sided.toShape())
             .clickable(onClick = onClick)
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -650,13 +654,12 @@ private fun CircleAction(
                 imageVector = icon,
                 contentDescription = description,
                 tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StyledChip(
     text: String,
@@ -664,24 +667,15 @@ private fun StyledChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit
 ) {
-    FilterChip(
+    com.screentime.core.ui.component.FilterChip(
+        text = text,
         selected = selected,
         onClick = onClick,
-        shape = CircleShape,
-        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
-        label = { Text(text, style = MaterialTheme.typography.labelMedium) },
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-            iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
-        )
+        icon = icon
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SiteCard(
     siteData: SitesViewModel.SiteWithData,
@@ -728,7 +722,7 @@ fun SiteCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = site.domain,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmallEmphasized,
                         color = if (site.isEnabled) colors.onSurface
                         else colors.onSurfaceVariant.copy(alpha = 0.75f),
                         maxLines = 1,
@@ -741,9 +735,9 @@ fun SiteCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.primary,
                             modifier = Modifier
-                                .clip(CircleShape)
+                                .clip(MaterialShapes.Pill.toShape())
                                 .background(colors.primary.copy(alpha = 0.1f))
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -1173,10 +1167,11 @@ private fun BulkAction(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Banner(text: String) {
     Surface(
-        shape = CircleShape,
+        shape = MaterialShapes.Pill.toShape(),
         color = MaterialTheme.colorScheme.inverseSurface,
         shadowElevation = 6.dp
     ) {
@@ -1189,6 +1184,7 @@ private fun Banner(text: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddSiteDialog(
     onDismiss: () -> Unit,
@@ -1200,7 +1196,7 @@ fun AddSiteDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
-        title = { Text("Adicionar site", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("Adicionar site", style = MaterialTheme.typography.titleLargeEmphasized) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 TextField(
@@ -1216,7 +1212,7 @@ fun AddSiteDialog(
                         )
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1241,11 +1237,11 @@ fun AddSiteDialog(
             Button(
                 onClick = { onAdd(domain, blockSubdomains) },
                 enabled = domain.isNotBlank(),
-                shape = CircleShape
+                shape = MaterialShapes.Pill.toShape()
             ) { Text("Adicionar") }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss, shape = CircleShape) { Text("Cancelar") }
+            OutlinedButton(onClick = onDismiss, shape = MaterialShapes.Pill.toShape()) { Text("Cancelar") }
         }
     )
 }

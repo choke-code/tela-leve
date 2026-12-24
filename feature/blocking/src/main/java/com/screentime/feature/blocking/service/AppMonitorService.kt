@@ -1,26 +1,28 @@
 ﻿package com.screentime.feature.blocking.service
 
+import android.accessibilityservice.AccessibilityService
 import android.app.AppOpsManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.IBinder
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
+import android.view.accessibility.AccessibilityEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.screentime.core.common.isMonitorAccessibilityEnabled
 import com.screentime.core.database.AppDatabase
 import com.screentime.core.domain.model.UsageHistory
 import com.screentime.feature.blocking.ui.LockOverlayActivity
@@ -40,19 +42,20 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 
-class AppMonitorService : Service() {
+/**
+ * Monitor de apps.
+ *
+ * Roda como servico de acessibilidade (e nao como foreground service): o
+ * sistema mantem o servico vivo enquanto ele estiver habilitado em
+ * Configuracoes > Acessibilidade, sem notificacao permanente e sem aparecer
+ * em "Aplicativos ativos" do One UI. O rastreamento continua sendo feito por
+ * UsageStats (o servico de acessibilidade serve de "ancora" de ciclo de vida
+ * e reage instantaneamente ao apertar o botao Pausar dos Ajustes).
+ */
+class AppMonitorService : AccessibilityService() {
 
     companion object {
         private const val TAG = "AppMonitorService"
-        private const val NOTIFICATION_ID = 1001
-        /**
-         * Canal novo (o antigo, "app_monitor", tinha importancia LOW e nao pode
-         * ser rebaixado depois de criado). O "_v2" nasce como IMPORTANCE_MIN:
-         * silencioso, sem icone na barra de status e escondido da tela de
-         * bloqueio -- o Android ainda exige a notificacao do foreground service.
-         */
-        private const val CHANNEL_ID = "app_monitor_v2"
-        private const val CHANNEL_ID_LEGACY = "app_monitor"
         private const val CHANNEL_LIMITS = "app_limits"
 
         // Os eventos de uso vem com horario; consultar a cada 2s nao perde
@@ -66,6 +69,7 @@ class AppMonitorService : Service() {
         /** Limite de recuperacao ao religar depois de muito tempo parado. */
         private const val MAX_REPLAY_MS = 24L * 60 * 60 * 1000
 
+        private const val MONITORING_ENABLED_KEY = "monitoring_enabled"
         private const val KEY_LAST_EVENT = "monitor_last_event_ms"
         private const val KEY_FG_PACKAGE = "monitor_fg_package"
         private const val KEY_SESSION_START = "monitor_session_start_ms"
@@ -85,15 +89,20 @@ class AppMonitorService : Service() {
 
         private val blockTimers = ConcurrentHashMap<String, Job>()
 
+        /**
+         * Servico de acessibilidade nao pode ser iniciado por startService:
+         * quem o liga e o sistema quando o usuario habilita o app em
+         * Configuracoes > Acessibilidade. Mantido para compatibilidade dos
+         * chamadores; apenas registra se ele esta habilitado.
+         */
         fun start(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, AppMonitorService::class.java)
-            )
+            Log.d(TAG, "start(): acessibilidade habilitada=${context.isMonitorAccessibilityEnabled()}")
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, AppMonitorService::class.java))
+            // O servico segue conectado (gerenciado pelo sistema); o flag
+            // monitoring_enabled e o que liga/desliga o loop de monitoramento.
+            Log.d(TAG, "stop(): pause solicitado via preferencias")
         }
 
         fun isMonitoringActive(): Boolean = isRunning
@@ -132,6 +141,25 @@ class AppMonitorService : Service() {
         }
     }
 
+    @Volatile
+    private var connected = false
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == MONITORING_ENABLED_KEY) {
+            val enabled = prefs.getBoolean(key, true)
+            Log.d(TAG, "monitoring_enabled alterado para $enabled")
+            if (enabled && connected) {
+                if (!isRunning) {
+                    restoreState()
+                    startMonitoring()
+                }
+            } else if (isRunning) {
+                persistState()
+                stopMonitoring()
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "onCreate")
@@ -139,6 +167,7 @@ class AppMonitorService : Service() {
         createNotificationChannels()
         restoreState()
         registerScreenReceiver()
+        runCatching { prefs.registerOnSharedPreferenceChangeListener(prefsListener) }
     }
 
     private fun registerScreenReceiver() {
@@ -157,19 +186,29 @@ class AppMonitorService : Service() {
         }.onFailure { Log.w(TAG, "Nao foi possivel observar a tela", it) }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Log.d(TAG, "onStartCommand")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                buildNotification(),
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, buildNotification())
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        connected = true
+        Log.i(TAG, "Servico de acessibilidade conectado")
+        if (prefs.getBoolean(MONITORING_ENABLED_KEY, true)) {
+            startMonitoring()
         }
-        startMonitoring()
-        return START_STICKY
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // O rastreamento usa UsageStats (polling); o servico de acessibilidade
+        // existe apenas para manter o processo vivo sem foreground service.
+    }
+
+    override fun onInterrupt() {
+        Log.d(TAG, "onInterrupt")
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        Log.d(TAG, "onUnbind")
+        connected = false
+        stopMonitoring()
+        return super.onUnbind(intent)
     }
 
     /**
@@ -207,6 +246,8 @@ class AppMonitorService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "onDestroy")
+        connected = false
+        runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefsListener) }
         runCatching { unregisterReceiver(screenReceiver) }
         persistState()
         stopMonitoring()
@@ -214,15 +255,12 @@ class AppMonitorService : Service() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-
     private fun startMonitoring() {
         if (isRunning) return
 
         if (!hasUsageStatsPermission()) {
             Log.w(TAG, "Permissao de uso nao concedida")
             monitoringStatus.value = false
-            stopSelf()
             return
         }
 
@@ -241,7 +279,6 @@ class AppMonitorService : Service() {
         blockTimers.values.forEach { it.cancel() }
         blockTimers.clear()
         currentForegroundPackage = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
         Log.i(TAG, "Monitoramento parado")
     }
 
@@ -497,37 +534,9 @@ class AppMonitorService : Service() {
         )
     }
 
-    private fun buildNotification(): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Tela Leve")
-            .setContentText("Acompanhando seu tempo de tela")
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentIntent(openAppIntent())
-            .setOngoing(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setSilent(true)
-            .setShowWhen(false)
-            .setLocalOnly(true)
-            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setOnlyAlertOnce(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
-
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
-            val monitor = NotificationChannel(
-                CHANNEL_ID,
-                "Tela Leve ativo",
-                NotificationManager.IMPORTANCE_MIN
-            ).apply {
-                description = "Aviso minimo exigido pelo Android para o monitoramento continuar"
-                setShowBadge(false)
-                setSound(null, null)
-                enableVibration(false)
-                setLockscreenVisibility(Notification.VISIBILITY_SECRET)
-            }
             val limits = NotificationChannel(
                 CHANNEL_LIMITS,
                 "Limites atingidos",
@@ -535,10 +544,10 @@ class AppMonitorService : Service() {
             ).apply {
                 description = "Avisos quando um app atinge o limite diario"
             }
-            manager.createNotificationChannel(monitor)
             manager.createNotificationChannel(limits)
-            // Canal antigo (importancia baixa, aparecia na barra). Sai de cena.
-            runCatching { manager.deleteNotificationChannel(CHANNEL_ID_LEGACY) }
+            // Canais do antigo foreground service: nao existem mais.
+            runCatching { manager.deleteNotificationChannel("app_monitor_v2") }
+            runCatching { manager.deleteNotificationChannel("app_monitor") }
         }
     }
 

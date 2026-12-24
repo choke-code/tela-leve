@@ -1,5 +1,6 @@
 ﻿package com.screentime.feature.apps.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,22 +13,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.TimerOff
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +55,6 @@ import com.screentime.core.ui.component.LoadingIndicator
 import com.screentime.core.ui.component.NoticeCard
 import com.screentime.core.ui.component.SectionHeader
 import com.screentime.core.ui.component.StatusPill
-import com.screentime.core.ui.theme.BrandColors
 import com.screentime.feature.apps.repository.AppUsageWithLimit
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -113,23 +115,10 @@ fun HomeScreen(
                 title = greeting,
                 subtitle = today.replaceFirstChar { it.uppercase() },
                 trailing = {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = !isLoading) { homeViewModel.refresh() }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = "Atualizar",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                    RefreshAction(
+                        enabled = !isLoading,
+                        onClick = { homeViewModel.refresh() }
+                    )
                 }
             )
 
@@ -214,6 +203,35 @@ fun HomeScreen(
 
 /* ------------------------------------------------------------------------- */
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RefreshAction(enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialShapes.Cookie9Sided.toShape(),
+        color = colors.primaryContainer,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(MaterialShapes.Cookie9Sided.toShape())
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Filled.Refresh,
+                contentDescription = "Atualizar",
+                tint = colors.onPrimaryContainer,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Hero da home: cartao cheio de cor (primary -> tertiary), numero em
+ * displayMediumEmphasized, anel de progresso animado com spring e formas
+ * organicas do MaterialShapes como decoracao.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FocusHero(
     totalScreenTime: Long,
@@ -223,35 +241,53 @@ private fun FocusHero(
     hasBudget: Boolean
 ) {
     val colors = MaterialTheme.colorScheme
-    val trackColor = colors.onPrimaryContainer.copy(alpha = 0.14f)
-    val ringColor = colors.onPrimaryContainer
+    val animatedProgress by animateFloatAsState(
+        targetValue = budgetProgress,
+        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+        label = "budgetProgress"
+    )
+    val content = colors.onPrimary
+    val trackColor = content.copy(alpha = 0.22f)
+    val heroShape = MaterialTheme.shapes.extraLarge
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(30.dp))
+            .clip(heroShape)
             .background(
                 Brush.linearGradient(
-                    colors = listOf(
-                        colors.primaryContainer,
-                        colors.primaryContainer.copy(alpha = 0.75f)
-                    )
+                    colors = listOf(colors.primary, colors.tertiary)
                 )
             )
-            .padding(22.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Decoracao: forma organica no canto (sutil, so da textura).
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 22.dp, y = (-18).dp)
+                .size(112.dp)
+                .clip(MaterialShapes.SoftBurst.toShape())
+                .background(content.copy(alpha = 0.10f))
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Tempo de tela hoje",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onPrimaryContainer.copy(alpha = 0.75f)
+                    text = "TEMPO DE TELA HOJE",
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    color = content.copy(alpha = 0.85f),
+                    letterSpacing = MaterialTheme.typography.labelMedium.letterSpacing
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = totalScreenTime.formatDuration(),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = colors.onPrimaryContainer,
+                    style = MaterialTheme.typography.displayMediumEmphasized,
+                    color = content,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -259,12 +295,12 @@ private fun FocusHero(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatusPill(
                         text = if (limitedCount > 0) "$limitedCount com limite" else "Sem limites",
-                        color = colors.primary
+                        color = content
                     )
                     if (overLimitCount > 0) {
                         StatusPill(
                             text = "$overLimitCount no limite",
-                            color = colors.error
+                            color = colors.onErrorContainer
                         )
                     }
                 }
@@ -273,8 +309,8 @@ private fun FocusHero(
             Spacer(modifier = Modifier.width(14.dp))
 
             Box(contentAlignment = Alignment.Center) {
-                Canvas(modifier = Modifier.size(92.dp)) {
-                    val stroke = 9.dp.toPx()
+                Canvas(modifier = Modifier.size(96.dp)) {
+                    val stroke = 10.dp.toPx()
                     drawArc(
                         color = trackColor,
                         startAngle = -90f,
@@ -284,9 +320,9 @@ private fun FocusHero(
                     )
                     if (hasBudget) {
                         drawArc(
-                            color = ringColor,
+                            color = content,
                             startAngle = -90f,
-                            sweepAngle = 360f * budgetProgress,
+                            sweepAngle = 360f * animatedProgress,
                             useCenter = false,
                             style = Stroke(width = stroke, cap = StrokeCap.Round)
                         )
@@ -294,14 +330,14 @@ private fun FocusHero(
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = if (hasBudget) "${(budgetProgress * 100).toInt()}%" else "--",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onPrimaryContainer
+                        text = if (hasBudget) "${(animatedProgress * 100).toInt()}%" else "--",
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = content
                     )
                     Text(
                         text = "do limite",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.onPrimaryContainer.copy(alpha = 0.7f)
+                        color = content.copy(alpha = 0.8f)
                     )
                 }
             }

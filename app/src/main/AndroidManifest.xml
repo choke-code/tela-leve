@@ -12,9 +12,7 @@
     <!-- Pedir bateria sem restricoes diretamente ao sistema -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Foreground Services (Android 14+) -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Notificacoes de limite (nao existe mais foreground service) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- VPN Service para bloqueio de sites -->
@@ -64,15 +62,18 @@
             android:theme="@style/Theme.ScreenTime"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Foreground Monitor Service -->
+        <!-- Monitor via servico de acessibilidade (sem foreground service) -->
         <service
             android:name="com.screentime.feature.blocking.service.AppMonitorService"
             android:exported="false"
-            android:stopWithTask="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-configured app blocking for digital wellbeing: monitors which app is in the foreground via UsageStats so apps the user chose to block can be locked when their time limit runs out." />
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
         </service>
 
         <!-- Overlay Lock Activity -->
@@ -84,16 +85,13 @@
             android:exported="false"
             android:resizeableActivity="false" />
 
-        <!-- VPN Service (DNS-only) -->
+        <!-- VPN Service (DNS-only). Fica vivo pela vinculacao do sistema
+             enquanto a VPN esta estabelecida, sem foreground service. -->
         <service
             android:name="com.screentime.feature.sites.service.DnsVpnService"
             android:exported="true"
             android:stopWithTask="false"
-            android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Local DNS filtering VPN for the user's own site blocklist: keeps a loopback VPN tunnel active so chosen domains can be blocked without routing traffic through a remote server." />
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>

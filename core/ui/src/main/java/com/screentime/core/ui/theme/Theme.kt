@@ -1,19 +1,22 @@
 package com.screentime.core.ui.theme
 
 import android.app.Activity
-import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.spring
+import android.provider.Settings
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -23,16 +26,17 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 /*
- * Tela Leve design system
- * -----------------------
- * Direcao: "calmo e preciso" -- a suavidade do Samsung One UI (raios grandes,
- * superficies em camadas, bastante respiro) combinada com minimalismo premium
- * (paleta contida, tipografia editorial, profundidade sutil em vez de sombras).
+ * Tela Leve — design system Material 3 Expressive (Android 16)
+ * -----------------------------------------------------------------
+ * Direcao: "calmo e preciso" com a energia do M3 Expressive. A paleta azul
+ * de marca ocupa os 48 papeis do ColorScheme (inclusive os 12 tons fixos),
+ * a tipografia tem variantes *Emphasized* para os momentos editoriais, as
+ * formas alternam entre tokens arredondados e MaterialShapes (poligonos),
+ * e o movimento usa os tokens de MaterialTheme.motionScheme (springs).
  *
- * Personalidade: serena, confiavel, artesanal. O azul-oceano profundo e a cor
- * de marca; superficies em azul claro (quase branco no claro, azul-noite no
- * escuro) carregam o resto. O tom petroleo existe so para dar profundidade a
- * poucos detalhes. Nada de gradientes chamativos ou cartoes iguais em toda parte.
+ * Acessibilidade: quando o sistema pede "Remover animacoes"
+ * (ANIMATOR_DURATION_SCALE == 0), trocamos o esquema Expressive por um
+ * esquema com snap() -- tudo continua legivel, sem movimento.
  */
 
 // ------- Paleta base (nao use direto nas telas; use MaterialTheme.colorScheme) -------
@@ -49,15 +53,16 @@ private val LightColorScheme = lightColorScheme(
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFD7E7FA),
     onPrimaryContainer = Color(0xFF0B2F52),
+    inversePrimary = OceanSoft,
 
     secondary = Azure,
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE1EDFA),
+    secondaryContainer = Color(0xFFDCEBFA),
     onSecondaryContainer = Color(0xFF123A5C),
 
     tertiary = Lagoon,
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFD5EDF6),
+    tertiaryContainer = Color(0xFFD0EDF7),
     onTertiaryContainer = Color(0xFF073543),
 
     error = Clay,
@@ -67,24 +72,42 @@ private val LightColorScheme = lightColorScheme(
 
     background = Color(0xFFF3F7FC),
     onBackground = Color(0xFF0F1B28),
-    surface = Color(0xFFFFFFFF),
+    surface = Color(0xFFF8FBFF),
     onSurface = Color(0xFF0F1B28),
-    surfaceVariant = Color(0xFFE6EEF7),
+    surfaceVariant = Color(0xFFE3ECF6),
     onSurfaceVariant = Color(0xFF47566B),
     surfaceTint = Ocean,
 
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFCFF),
-    surfaceContainer = Color(0xFFEFF4FA),
-    surfaceContainerHigh = Color(0xFFE9F0F8),
-    surfaceContainerHighest = Color(0xFFE1EAF4),
+    inverseSurface = Color(0xFF26323F),
+    inverseOnSurface = Color(0xFFEEF3FA),
+    outline = Color(0xFF74849A),
+    outlineVariant = Color(0xFFD7E2EE),
+    scrim = Color(0xFF000000),
 
-    outline = Color(0xFF7B8A9C),
-    outlineVariant = Color(0xFFDAE4EF),
-    inverseSurface = Color(0xFF21303F),
-    inverseOnSurface = Color(0xFFE9F1F9),
-    inversePrimary = OceanSoft,
-    scrim = Color(0xFF000000)
+    // Profundidade por niveis de container (sem sombras/opacidade)
+    surfaceBright = Color(0xFFF8FBFF),
+    surfaceDim = Color(0xFFD9E4F0),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7FAFE),
+    surfaceContainer = Color(0xFFEEF4FB),
+    surfaceContainerHigh = Color(0xFFE7EFF8),
+    surfaceContainerHighest = Color(0xFFDFE9F4),
+
+    // Tons fixos (nao mudam entre claro/escuro)
+    primaryFixed = Color(0xFFD7E7FA),
+    primaryFixedDim = OceanSoft,
+    onPrimaryFixed = Color(0xFF0B2F52),
+    onPrimaryFixedVariant = Color(0xFF17497A),
+
+    secondaryFixed = Color(0xFFDCEBFA),
+    secondaryFixedDim = AzureSoft,
+    onSecondaryFixed = Color(0xFF0D2C44),
+    onSecondaryFixedVariant = Color(0xFF2C5A85),
+
+    tertiaryFixed = Color(0xFFD0EDF7),
+    tertiaryFixedDim = Color(0xFF86CFE6),
+    onTertiaryFixed = Color(0xFF073543),
+    onTertiaryFixedVariant = Color(0xFF17566A)
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -92,6 +115,7 @@ private val DarkColorScheme = darkColorScheme(
     onPrimary = Color(0xFF06294B),
     primaryContainer = Color(0xFF0F3F6A),
     onPrimaryContainer = Color(0xFFD3E6FF),
+    inversePrimary = Ocean,
 
     secondary = AzureSoft,
     onSecondary = Color(0xFF0D2C44),
@@ -110,26 +134,68 @@ private val DarkColorScheme = darkColorScheme(
 
     background = Color(0xFF0B1119),
     onBackground = Color(0xFFE2EAF3),
-    surface = Color(0xFF111823),
+    surface = Color(0xFF0F1722),
     onSurface = Color(0xFFE2EAF3),
     surfaceVariant = Color(0xFF1E2A36),
     onSurfaceVariant = Color(0xFFA7B6C6),
     surfaceTint = OceanSoft,
 
+    inverseSurface = Color(0xFFE2EAF3),
+    inverseOnSurface = Color(0xFF1C2833),
+    outline = Color(0xFF8A9DB0),
+    outlineVariant = Color(0xFF2A3644),
+    scrim = Color(0xFF000000),
+
+    surfaceBright = Color(0xFF27323F),
+    surfaceDim = Color(0xFF0B1119),
     surfaceContainerLowest = Color(0xFF070C12),
     surfaceContainerLow = Color(0xFF121A24),
     surfaceContainer = Color(0xFF16202B),
     surfaceContainerHigh = Color(0xFF1C2733),
     surfaceContainerHighest = Color(0xFF23303D),
 
-    outline = Color(0xFF71869A),
-    outlineVariant = Color(0xFF25313D),
-    inverseSurface = Color(0xFFE2EAF3),
-    inverseOnSurface = Color(0xFF1C2833),
-    inversePrimary = Ocean,
-    scrim = Color(0xFF000000)
+    primaryFixed = Color(0xFFD7E7FA),
+    primaryFixedDim = OceanSoft,
+    onPrimaryFixed = Color(0xFF0B2F52),
+    onPrimaryFixedVariant = Color(0xFF17497A),
+
+    secondaryFixed = Color(0xFFDCEBFA),
+    secondaryFixedDim = AzureSoft,
+    onSecondaryFixed = Color(0xFF0D2C44),
+    onSecondaryFixedVariant = Color(0xFF2C5A85),
+
+    tertiaryFixed = Color(0xFFD0EDF7),
+    tertiaryFixedDim = Color(0xFF86CFE6),
+    onTertiaryFixed = Color(0xFF073543),
+    onTertiaryFixedVariant = Color(0xFF17566A)
 )
 
+/** Esquema de movimento para quando o sistema pede para remover animacoes. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private object ReducedMotionScheme : MotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = snap()
+}
+
+@Composable
+private fun rememberReduceMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ScreenTimeTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -137,13 +203,17 @@ fun ScreenTimeTheme(
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val context = LocalContext.current
+    val reduceMotion = rememberReduceMotion()
+    val motionScheme = remember(reduceMotion) {
+        if (reduceMotion) ReducedMotionScheme else MotionScheme.expressive()
+    }
 
     SideEffect {
         val activity = (context as? Activity) ?: return@SideEffect
         val window = activity.window
         runCatching {
-            window.statusBarColor = colorScheme.background.toArgb()
-            window.navigationBarColor = colorScheme.background.toArgb()
+            // Edge-to-edge: as barras do sistema sao transparentes e o
+            // conteudo desenha atras; so ajustamos o contraste dos icones.
             WindowCompat.getInsetsController(window, window.decorView)
                 .isAppearanceLightStatusBars = !darkTheme
             WindowCompat.getInsetsController(window, window.decorView)
@@ -151,8 +221,9 @@ fun ScreenTimeTheme(
         }
     }
 
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
+        motionScheme = motionScheme,
         typography = Typography,
         shapes = Shapes,
         content = content
@@ -161,16 +232,17 @@ fun ScreenTimeTheme(
 
 /*
  * Tipografia editorial: titulos apertados e pesados, corpo leve e legivel.
- * O contraste entre peso ExtraBold (numeros/h�rois) e Medium (rotulos)
- * cria o ritmo visual que separa um app desenhado de um template.
+ * As variantes *Emphasized* (peso maior) sao reservadas para heroes,
+ * cabecalhos e numeros-chave -- o contraste cria o ritmo visual do app.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 val Typography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
         fontSize = 52.sp, lineHeight = 56.sp, letterSpacing = (-1.6).sp
     ),
     displayMedium = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
         fontSize = 42.sp, lineHeight = 46.sp, letterSpacing = (-1.2).sp
     ),
     displaySmall = TextStyle(
@@ -182,7 +254,7 @@ val Typography = Typography(
         fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
         fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.4).sp
     ),
     headlineSmall = TextStyle(
@@ -224,32 +296,81 @@ val Typography = Typography(
     labelSmall = TextStyle(
         fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium,
         fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.4.sp
+    ),
+    displayLargeEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
+        fontSize = 56.sp, lineHeight = 60.sp, letterSpacing = (-1.8).sp
+    ),
+    displayMediumEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
+        fontSize = 46.sp, lineHeight = 50.sp, letterSpacing = (-1.4).sp
+    ),
+    displaySmallEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
+        fontSize = 38.sp, lineHeight = 44.sp, letterSpacing = (-1.0).sp
+    ),
+    headlineLargeEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
+        fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.6).sp
+    ),
+    headlineMediumEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.ExtraBold,
+        fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.4).sp
+    ),
+    headlineSmallEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+        fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.2).sp
+    ),
+    titleLargeEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+        fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = (-0.2).sp
+    ),
+    titleMediumEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+        fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = 0.sp
+    ),
+    titleSmallEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp
+    ),
+    bodyLargeEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium,
+        fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0.1.sp
+    ),
+    bodyMediumEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium,
+        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp
+    ),
+    bodySmallEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium,
+        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp
+    ),
+    labelLargeEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp
+    ),
+    labelMediumEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp
+    ),
+    labelSmallEmphasized = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+        fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.4.sp
     )
 )
 
 /*
  * Formas: raios generosos no nivel de container (One UI) e contraste
- * deliberado -- pilulas para chips, squircle para icones, 26-32dp para cartoes.
+ * deliberado -- pilulas para chips, poligonos (MaterialShapes) em icones
+ * e decoracoes, 28-36dp para cartoes.
  */
 val Shapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
+    extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp)
 )
-
-/** Tokens de movimento -- springs, nunca tweens. */
-object LeveMotion {
-    /** Posicao, tamanho, escala, rotacao. */
-    val spatial: SpringSpec<Float> = spring(dampingRatio = 0.78f, stiffness = 380f)
-    /** Elementos grandes (transicoes de tela, sheets). */
-    val spatialSlow: SpringSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 220f)
-    /** Pequenos controles (switches, chips). */
-    val spatialFast: SpringSpec<Float> = spring(dampingRatio = 0.75f, stiffness = 650f)
-    /** Cor e opacidade -- criticamente amortecido, nunca passa do alvo. */
-    val effects: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = 900f)
-}
 
 /** Espacamento consistente (4dp base). */
 object LeveSpacing {

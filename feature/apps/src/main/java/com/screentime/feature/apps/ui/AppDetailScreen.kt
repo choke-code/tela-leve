@@ -1,13 +1,19 @@
 package com.screentime.feature.apps.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,11 +23,13 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -29,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,13 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.screentime.core.common.formatDuration
 import com.screentime.core.common.getTodayStartMillis
@@ -53,7 +62,7 @@ import com.screentime.core.domain.model.AppLimit
 import com.screentime.core.domain.model.WeeklySchedule
 import com.screentime.core.domain.repository.AppRepository
 import com.screentime.core.ui.component.AppIcon
-import com.screentime.core.ui.theme.BrandColors
+import com.screentime.core.ui.component.TonalIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -136,7 +145,7 @@ class AppDetailViewModel @Inject constructor(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppDetailScreen(
     navController: NavController,
@@ -158,19 +167,33 @@ fun AppDetailScreen(
     val progress = if (limitMillis > 0) {
         (todayUsage.toFloat() / limitMillis).coerceIn(0f, 1f)
     } else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "detailProgress"
+    )
     val weeklyDays = schedules.count { it.isEnabled && it.limitMillis > 0 }
+    val colors = MaterialTheme.colorScheme
 
     Scaffold(
+        containerColor = colors.background,
         topBar = {
             TopAppBar(
-                title = { Text(label, fontWeight = FontWeight.Medium) },
+                title = {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = colors.background
                 )
             )
         }
@@ -179,41 +202,67 @@ fun AppDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Hero: cartao de marca com icone do app e o uso de hoje.
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.extraLarge)
+                        .background(Brush.linearGradient(listOf(colors.primary, colors.tertiary)))
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 18.dp, y = (-16).dp)
+                            .size(104.dp)
+                            .clip(MaterialShapes.SoftBurst.toShape())
+                            .background(colors.onPrimary.copy(alpha = 0.10f))
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AppIcon(packageName = packageName, size = 64.dp, cornerRadius = 14.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(MaterialShapes.Cookie9Sided.toShape())
+                                .background(colors.primaryFixed),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AppIcon(packageName = packageName, size = 52.dp, cornerRadius = 14.dp)
+                        }
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = label,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                color = colors.onPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = packageName,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onPrimary.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Uso hoje: ${todayUsage.formatDuration()}",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = BrandColors.Green
+                                text = "USO HOJE",
+                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                color = colors.onPrimary.copy(alpha = 0.85f)
+                            )
+                            Text(
+                                text = todayUsage.formatDuration(),
+                                style = MaterialTheme.typography.headlineMediumEmphasized,
+                                color = colors.onPrimary,
+                                maxLines = 1
                             )
                         }
                     }
@@ -223,9 +272,10 @@ fun AppDetailScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLowest)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -233,17 +283,18 @@ fun AppDetailScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Limite diário",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    color = colors.onSurface
                                 )
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = when {
                                         limitMillis <= 0 -> "Sem limite definido"
                                         limitActive -> "Ativo • ${limitMillis.formatDuration()} por dia"
                                         else -> "Desativado • ${limitMillis.formatDuration()} por dia"
                                     },
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
                                 )
                             }
                             Switch(
@@ -253,50 +304,53 @@ fun AppDetailScreen(
                         }
 
                         if (limitMillis > 0) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            LinearProgressIndicator(
-                                progress = { progress },
+                            Spacer(modifier = Modifier.height(14.dp))
+                            val barColor = if (progress >= 1f) colors.error else colors.primary
+                            LinearWavyProgressIndicator(
+                                progress = { animatedProgress },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp)),
-                                color = if (progress >= 1f) MaterialTheme.colorScheme.error else BrandColors.Green
+                                    .height(16.dp),
+                                color = barColor,
+                                trackColor = colors.surfaceContainerHigh
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = if (todayUsage >= limitMillis) {
                                     "Limite atingido hoje"
                                 } else {
                                     "Restam ${(limitMillis - todayUsage).formatDuration()} hoje"
                                 },
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = if (todayUsage >= limitMillis) {
-                                    MaterialTheme.colorScheme.error
+                                    colors.error
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    colors.onSurfaceVariant
                                 }
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider()
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(top = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Button(
                                 onClick = { showEditor = true },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                shape = MaterialShapes.Pill.toShape()
                             ) {
                                 Text(if (limitMillis > 0) "Editar limite" else "Definir limite")
                             }
                             if (limit != null) {
                                 OutlinedButton(
                                     onClick = { viewModel.removeLimit(packageName) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f),
+                                    shape = MaterialShapes.Pill.toShape()
                                 ) {
                                     Text("Remover")
                                 }
@@ -309,36 +363,38 @@ fun AppDetailScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLowest)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.DateRange,
-                                contentDescription = null,
-                                tint = BrandColors.Green
+                            TonalIcon(
+                                icon = Icons.Filled.DateRange,
+                                tint = colors.tertiary,
+                                size = 40.dp
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = "Programação semanal",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = colors.onSurface
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = if (weeklyDays > 0) {
                                 "Limites diferentes em $weeklyDays dia(s) da semana."
                             } else {
                                 "Defina um limite diferente para cada dia da semana. Nos dias sem programação vale o limite diário."
                             },
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         OutlinedButton(
                             onClick = { navController.navigate("weekly_schedule/$packageName") },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialShapes.Pill.toShape()
                         ) {
                             Text("Abrir programação semanal")
                         }

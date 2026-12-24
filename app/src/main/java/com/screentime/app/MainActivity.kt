@@ -5,13 +5,17 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -23,7 +27,9 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -31,6 +37,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         Log.d(TAG, "onCreate - Hilt ok: ${::settingsRepository.isInitialized}")
         setContent { SafeContent() }
     }
@@ -125,12 +133,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Inicia o servico de monitoramento quando o onboarding terminou,
-        // as permissoes estao concedidas e o monitoramento esta ligado.
+        // O monitor e um servico de acessibilidade: o sistema o mantem vivo
+        // enquanto estiver habilitado em Configuracoes > Acessibilidade.
         LaunchedEffect(isFirstRun, allPermissionsGranted, monitoringEnabled) {
             if (!isFirstRun && allPermissionsGranted && monitoringEnabled) {
                 runCatching { AppMonitorService.start(this@MainActivity) }
-                    .onFailure { Log.e(TAG, "Falha ao iniciar monitor", it) }
+                    .onFailure { Log.e(TAG, "Falha ao verificar monitor", it) }
             }
         }
     }
@@ -139,12 +147,6 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         runCatching {
             mainViewModel.refreshPermissions()
-            if (!mainViewModel.isFirstRun.value &&
-                mainViewModel.allCriticalPermissionsGranted.value &&
-                mainViewModel.monitoringEnabled.value
-            ) {
-                AppMonitorService.start(this)
-            }
             ensureVpnRunning()
         }.onFailure { Log.e(TAG, "onResume", it) }
     }
@@ -163,8 +165,7 @@ class MainActivity : ComponentActivity() {
         // Permissao de VPN concedida? (prepare() == null significa sim)
         if (android.net.VpnService.prepare(this) != null) return
         runCatching {
-            androidx.core.content.ContextCompat.startForegroundService(
-                this,
+            startService(
                 Intent().setClassName(
                     this,
                     "com.screentime.feature.sites.service.DnsVpnService"
@@ -174,18 +175,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CrashReportScreen(report: String, onDismiss: () -> Unit) {
     val scroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(20.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = "O app fechou na ultima vez",
-            style = MaterialTheme.typography.headlineSmall
+            style = MaterialTheme.typography.headlineSmallEmphasized
         )
         Text(
             text = "Copie o texto abaixo e envie para o desenvolvedor:",
@@ -201,10 +205,15 @@ fun CrashReportScreen(report: String, onDismiss: () -> Unit) {
         }
         Button(
             onClick = onDismiss,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            shape = MaterialShapes.Pill.toShape()
         ) {
-            Text("Limpar erro e continuar")
+            Text(
+                text = "Limpar erro e continuar",
+                style = MaterialTheme.typography.titleMediumEmphasized
+            )
         }
     }
 }
@@ -225,6 +234,7 @@ private val mainNavItems = listOf(
 
 private val topLevelRoutes = mainNavItems.map { it.route }.toSet()
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppNavHost(mainViewModel: MainViewModel) {
     val navController = rememberNavController()
@@ -240,7 +250,7 @@ fun AppNavHost(mainViewModel: MainViewModel) {
         bottomBar = {
             if (currentRoute in topLevelRoutes) {
                 NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     tonalElevation = 0.dp
                 ) {
                     mainNavItems.forEach { item ->
@@ -267,13 +277,13 @@ fun AppNavHost(mainViewModel: MainViewModel) {
                             label = {
                                 Text(
                                     item.label,
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelSmallEmphasized
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.secondary,
+                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )

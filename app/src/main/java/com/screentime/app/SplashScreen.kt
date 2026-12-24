@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +36,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.screentime.core.ui.theme.LeveMotion
 import com.screentime.core.ui.theme.ScreenTimeTheme
 import kotlinx.coroutines.delay
 
@@ -65,6 +66,7 @@ class SplashActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SplashContent(onComplete: () -> Unit) {
     var visible by remember { mutableStateOf(false) }
@@ -77,12 +79,12 @@ fun SplashContent(onComplete: () -> Unit) {
 
     val logoScale by animateFloatAsState(
         targetValue = if (visible) 1f else 0.82f,
-        animationSpec = LeveMotion.spatialSlow,
+        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
         label = "logoScale"
     )
     val contentAlpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = LeveMotion.effects,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "contentAlpha"
     )
 
@@ -95,7 +97,7 @@ fun SplashContent(onComplete: () -> Unit) {
                 Brush.verticalGradient(
                     listOf(
                         colors.background,
-                        colors.primaryContainer.copy(alpha = 0.45f)
+                        colors.primaryContainer.copy(alpha = 0.55f)
                     )
                 )
             ),
@@ -107,22 +109,30 @@ fun SplashContent(onComplete: () -> Unit) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(120.dp)
+                    .size(128.dp)
                     .scale(logoScale)
-                    .clip(RoundedCornerShape(38.dp))
-                    .background(colors.surfaceContainerLowest),
+                    .clip(MaterialShapes.Cookie9Sided.toShape())
+                    .background(Brush.linearGradient(listOf(colors.primary, colors.tertiary))),
                 contentAlignment = Alignment.Center
             ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_splash_animated),
-                    contentDescription = null,
-                    modifier = Modifier.size(76.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(MaterialShapes.Cookie4Sided.toShape())
+                        .background(colors.primaryFixed),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_splash_animated),
+                        contentDescription = null,
+                        modifier = Modifier.size(60.dp)
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(26.dp))
             Text(
                 text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineLargeEmphasized,
                 color = colors.onBackground,
                 modifier = Modifier.alpha(contentAlpha)
             )

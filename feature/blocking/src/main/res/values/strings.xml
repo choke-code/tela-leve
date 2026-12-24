@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">Mantem o Tela Leve em funcionamento para contar o tempo de uso e bloquear apps quando o limite diario termina. O servico nao le o conteudo da tela nem o que voce digita.</string>
+</resources>

@@ -24,10 +24,15 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -52,7 +57,6 @@ import com.screentime.core.ui.component.LoadingIndicator
 import com.screentime.core.ui.component.SectionHeader
 import com.screentime.core.ui.component.StatCard
 import com.screentime.core.ui.component.TonalIcon
-import com.screentime.core.ui.theme.LeveMotion
 import com.screentime.core.domain.model.AppInfo
 import com.screentime.core.domain.model.SiteAccessAttempt
 import java.text.SimpleDateFormat
@@ -190,51 +194,32 @@ fun StatisticsScreen(
 /* Seletor de periodo (segmentado, pilula deslizante)                         */
 /* ------------------------------------------------------------------------- */
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RangeSelector(
     selected: StatisticsViewModel.TimeRange,
     onSelect: (StatisticsViewModel.TimeRange) -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
     val options = listOf(
         StatisticsViewModel.TimeRange.TODAY to "Hoje",
         StatisticsViewModel.TimeRange.WEEK to "Semana",
         StatisticsViewModel.TimeRange.MONTH to "Mes"
     )
 
-    Surface(
+    // ButtonGroup: botoes conectados que morfam de forma (pilula -> quadrado
+    // arredondado) ao selecionar, com spring do motionScheme.
+    ButtonGroup(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp),
-        shape = CircleShape,
-        color = colors.surfaceContainerHigh
+            .padding(horizontal = 20.dp, vertical = 4.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            options.forEach { (range, label) ->
-                val isSelected = selected == range
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .clickable { onSelect(range) },
-                    shape = CircleShape,
-                    color = if (isSelected) colors.surfaceContainerLowest else Color.Transparent
-                ) {
-                    Box(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) colors.onSurface else colors.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+        options.forEach { (range, label) ->
+            toggleableItem(
+                checked = selected == range,
+                label = label,
+                onCheckedChange = { onSelect(range) },
+                weight = 1f
+            )
         }
     }
 }
@@ -243,6 +228,7 @@ private fun RangeSelector(
 /* Grafico de barras                                                          */
 /* ------------------------------------------------------------------------- */
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun UsageChartCard(dailyUsage: List<StatisticsViewModel.DailyUsage>) {
     val colors = MaterialTheme.colorScheme
@@ -266,7 +252,7 @@ fun UsageChartCard(dailyUsage: List<StatisticsViewModel.DailyUsage>) {
             ) {
                 Text(
                     text = "Tempo por dia",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     color = colors.onSurface
                 )
                 Text(
@@ -301,7 +287,7 @@ fun UsageChartCard(dailyUsage: List<StatisticsViewModel.DailyUsage>) {
                     )
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            listOf(colors.primary, colors.primary.copy(alpha = 0.62f)),
+                            listOf(colors.primary, colors.tertiary),
                             startY = top,
                             endY = size.height
                         ),
@@ -329,6 +315,7 @@ fun UsageChartCard(dailyUsage: List<StatisticsViewModel.DailyUsage>) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WeekdayChartCard(weekdayData: List<StatisticsViewModel.WeekdayUsage>) {
     val colors = MaterialTheme.colorScheme
@@ -340,43 +327,32 @@ fun WeekdayChartCard(weekdayData: List<StatisticsViewModel.WeekdayUsage>) {
         color = colors.surfaceContainerLowest
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
-            weekdayData.forEach { day ->
+            weekdayData.forEachIndexed { index, day ->
+                val progress by animateFloatAsState(
+                    targetValue = day.totalMillis.toFloat() / maxValue,
+                    animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                    label = "weekdayBar"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = day.dayName.take(3),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmallEmphasized,
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.width(34.dp)
                     )
-                    Box(
+                    LinearWavyProgressIndicator(
+                        progress = { progress },
                         modifier = Modifier
                             .weight(1f)
-                            .height(10.dp)
-                            .clip(CircleShape)
-                            .background(colors.surfaceContainerHigh)
-                    ) {
-                        val progress by animateFloatAsState(
-                            targetValue = day.totalMillis.toFloat() / maxValue,
-                            animationSpec = LeveMotion.spatialSlow,
-                            label = "weekdayBar"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progress)
-                                .height(10.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(colors.primary, colors.primary.copy(alpha = 0.6f))
-                                    )
-                                )
-                        )
-                    }
+                            .height(14.dp),
+                        color = if (index % 2 == 0) colors.primary else colors.tertiary,
+                        trackColor = colors.surfaceContainerHigh
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = day.totalMillis.formatDuration(),
@@ -390,6 +366,7 @@ fun WeekdayChartCard(weekdayData: List<StatisticsViewModel.WeekdayUsage>) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TopAppsCard(topApps: List<Pair<AppInfo, Long>>) {
     val colors = MaterialTheme.colorScheme
@@ -419,7 +396,7 @@ fun TopAppsCard(topApps: List<Pair<AppInfo, Long>>) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = app.label,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmallEmphasized,
                             color = colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -428,21 +405,25 @@ fun TopAppsCard(topApps: List<Pair<AppInfo, Long>>) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
+                                .height(5.dp)
                                 .clip(CircleShape)
                                 .background(colors.surfaceContainerHigh)
                         ) {
                             val progress by animateFloatAsState(
                                 targetValue = time.toFloat() / maxTime,
-                                animationSpec = LeveMotion.spatialSlow,
+                                animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
                                 label = "topAppBar"
                             )
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(progress)
-                                    .height(4.dp)
+                                    .height(5.dp)
                                     .clip(CircleShape)
-                                    .background(colors.primary)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(colors.primary, colors.tertiary)
+                                        )
+                                    )
                             )
                         }
                     }
@@ -458,6 +439,7 @@ fun TopAppsCard(topApps: List<Pair<AppInfo, Long>>) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BlockedAttemptsCard(attempts: List<SiteAccessAttempt>) {
     val colors = MaterialTheme.colorScheme
@@ -498,16 +480,16 @@ fun BlockedAttemptsCard(attempts: List<SiteAccessAttempt>) {
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
-                        shape = CircleShape,
+                        shape = MaterialShapes.Pill.toShape(),
                         color = if (attempt.wasBlocked) colors.errorContainer
                         else colors.primaryContainer
                     ) {
                         Text(
                             text = if (attempt.wasBlocked) "Bloqueado" else "Permitido",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmallEmphasized,
                             color = if (attempt.wasBlocked) colors.onErrorContainer
                             else colors.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 }

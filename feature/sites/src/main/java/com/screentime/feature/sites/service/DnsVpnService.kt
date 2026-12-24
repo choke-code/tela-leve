@@ -1,6 +1,5 @@
 package com.screentime.feature.sites.service
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -11,8 +10,6 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import com.screentime.core.common.Constants
 import com.screentime.core.database.AppDatabase
 import com.screentime.core.domain.model.SiteAccessAttempt
@@ -45,14 +42,6 @@ class DnsVpnService : VpnService() {
 
     companion object {
         private const val TAG = "DnsVpnService"
-        private const val NOTIFICATION_ID = 1002
-        /**
-         * Canal novo ("_v2") com IMPORTANCE_MIN: sem som, sem icone na barra e
-         * escondido da tela de bloqueio. A VPN continua avisada pelo icone de
-         * chave do proprio Android, que nao depende do app.
-         */
-        private const val CHANNEL_ID = "vpn_service_v2"
-        private const val CHANNEL_ID_LEGACY = "vpn_service"
 
         private const val VPN_ADDRESS = "10.111.222.1"
         private const val VPN_DNS = "10.111.222.2"
@@ -81,10 +70,11 @@ class DnsVpnService : VpnService() {
 
         fun start(context: Context) {
             lastError.value = null
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, DnsVpnService::class.java)
-            )
+            // Sem foreground service: a VPN continua viva pela vinculacao do
+            // sistema enquanto o tunel esta estabelecido.
+            runCatching {
+                context.startService(Intent(context, DnsVpnService::class.java))
+            }.onFailure { Log.e(TAG, "Falha ao iniciar servico de VPN", it) }
         }
 
         fun stop(context: Context) {
@@ -142,16 +132,6 @@ class DnsVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand")
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
         startVpn()
         return START_STICKY
     }
@@ -469,38 +449,12 @@ class DnsVpnService : VpnService() {
         }
     }
 
-    private fun buildNotification(): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Tela Leve")
-            .setContentText("Filtro de sites ativo")
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setOngoing(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setSilent(true)
-            .setShowWhen(false)
-            .setLocalOnly(true)
-            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setOnlyAlertOnce(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
-
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Filtro de sites",
-                NotificationManager.IMPORTANCE_MIN
-            ).apply {
-                description = "Aviso minimo exigido pelo Android para o filtro DNS continuar"
-                setShowBadge(false)
-                setSound(null, null)
-                enableVibration(false)
-                setLockscreenVisibility(Notification.VISIBILITY_SECRET)
-            }
+            // Canais do antigo foreground service: nao existem mais.
             val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
-            runCatching { manager.deleteNotificationChannel(CHANNEL_ID_LEGACY) }
+            runCatching { manager.deleteNotificationChannel("vpn_service_v2") }
+            runCatching { manager.deleteNotificationChannel("vpn_service") }
         }
     }
 }

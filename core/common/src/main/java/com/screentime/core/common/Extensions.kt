@@ -36,6 +36,42 @@ fun Context.openUsageAccessSettings() {
     startActivity(intent)
 }
 
+/**
+ * O monitoramento roda como servico de acessibilidade (e nao como foreground
+ * service), assim o app nao aparece em "Aplicativos ativos" do One UI e nao
+ * precisa de notificacao permanente. O sistema liga/desliga o servico pelo
+ * painel de Acessibilidade; aqui so verificamos se ele esta habilitado.
+ */
+private const val MONITOR_SERVICE_CLASS =
+    "com.screentime.feature.blocking.service.AppMonitorService"
+
+fun Context.isMonitorAccessibilityEnabled(): Boolean {
+    val accessibilityOn = runCatching {
+        Settings.Secure.getInt(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
+    }.getOrDefault(false)
+    if (!accessibilityOn) return false
+    val enabled = Settings.Secure.getString(
+        contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ) ?: return false
+    val full = "$packageName/$MONITOR_SERVICE_CLASS"
+    val short = "$packageName/.feature.blocking.service.AppMonitorService"
+    return enabled.split(':').any {
+        it.equals(full, ignoreCase = true) || it.equals(short, ignoreCase = true)
+    }
+}
+
+fun Context.openAccessibilitySettings() {
+    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { startActivity(intent) }
+        .onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+}
+
 fun Context.canDrawOverlays(): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         return Settings.canDrawOverlays(this)

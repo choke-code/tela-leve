@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
@@ -26,16 +26,20 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -49,14 +53,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.RoundedPolygon
 import com.screentime.core.common.formatDurationShort
 import com.screentime.core.ui.theme.BrandColors
-import com.screentime.core.ui.theme.LeveMotion
 
 /* ------------------------------------------------------------------------- */
 /* Cabecalho editorial de tela (substitui TopAppBar nos niveis superiores)    */
 /* ------------------------------------------------------------------------- */
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LeveHeader(
     title: String,
@@ -67,14 +72,16 @@ fun LeveHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground
+                style = MaterialTheme.typography.displaySmallEmphasized,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             if (subtitle != null) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -90,6 +97,7 @@ fun LeveHeader(
 }
 
 /** Pilula de status compacta (VPN ativa/inativa, contadores). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatusPill(
     text: String,
@@ -99,11 +107,11 @@ fun StatusPill(
 ) {
     Surface(
         modifier = modifier,
-        shape = CircleShape,
-        color = color.copy(alpha = 0.12f)
+        shape = MaterialShapes.Pill.toShape(),
+        color = color.copy(alpha = 0.14f)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -119,33 +127,35 @@ fun StatusPill(
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmallEmphasized,
                 color = color
             )
         }
     }
 }
 
-/** Placa de icone tonal -- o "squircle" suave do One UI. */
+/** Placa de icone tonal -- poligono organico do Material 3 Expressive. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TonalIcon(
     icon: ImageVector,
     tint: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 42.dp
+    size: Dp = 42.dp,
+    shape: RoundedPolygon = MaterialShapes.Cookie9Sided
 ) {
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.32f))
-            .background(tint.copy(alpha = 0.13f)),
+            .clip(shape.toShape())
+            .background(tint.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(size * 0.52f)
+            modifier = Modifier.size(size * 0.5f)
         )
     }
 }
@@ -164,7 +174,7 @@ fun SettingsGroup(
         )
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 4.dp),
+            modifier = Modifier.padding(vertical = 6.dp),
             content = content
         )
     }
@@ -182,7 +192,7 @@ fun GroupDivider() {
 /* AppCard -- linha de app redesenhada                                        */
 /* ------------------------------------------------------------------------- */
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
@@ -200,7 +210,7 @@ fun AppCard(
     val targetProgress = if (hasLimit) (usageMillis.toFloat() / limitMillis).coerceIn(0f, 1f) else 0f
     val progress by animateFloatAsState(
         targetValue = targetProgress,
-        animationSpec = LeveMotion.spatialSlow,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "appProgress"
     )
     val isOverLimit = usageMillis >= limitMillis && hasLimit
@@ -222,7 +232,7 @@ fun AppCard(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(packageName = packageName, size = 46.dp, cornerRadius = 14.dp)
+            AppIcon(packageName = packageName, size = 46.dp, cornerRadius = 15.dp)
 
             Spacer(modifier = Modifier.width(14.dp))
 
@@ -230,7 +240,7 @@ fun AppCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -248,22 +258,15 @@ fun AppCard(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 if (hasLimit) {
-                    Box(
+                    LinearWavyProgressIndicator(
+                        progress = { progress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape)
-                            .background(colors.surfaceContainerHigh)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progress)
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(accent)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(5.dp))
+                            .height(10.dp),
+                        color = accent,
+                        trackColor = colors.surfaceContainerHigh
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = "${usageMillis.formatDurationShort()} de ${limitMillis.formatDurationShort()}",
                         style = MaterialTheme.typography.labelSmall,
@@ -284,7 +287,7 @@ fun AppCard(
                 if (hasLimit) {
                     Text(
                         text = "${(progress * 100).toInt()}%",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         color = accent
                     )
                 } else {
@@ -303,6 +306,7 @@ fun AppCard(
 /* StatCard -- numero grande com placa de icone                               */
 /* ------------------------------------------------------------------------- */
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatCard(
     modifier: Modifier = Modifier,
@@ -342,7 +346,7 @@ fun StatCard(
                     modifier = Modifier.weight(1f)
                 )
                 if (icon != null) {
-                    TonalIcon(icon = icon, tint = iconColor, size = 34.dp)
+                    TonalIcon(icon = icon, tint = iconColor, size = 36.dp)
                 }
             }
 
@@ -350,10 +354,10 @@ fun StatCard(
 
             Text(
                 text = value,
-                fontSize = 24.sp,
-                lineHeight = 28.sp,
+                fontSize = 26.sp,
+                lineHeight = 30.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.5).sp,
+                letterSpacing = (-0.6).sp,
                 color = color,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -377,6 +381,7 @@ fun StatCard(
 /* Estados                                                                    */
 /* ------------------------------------------------------------------------- */
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EmptyState(
     modifier: Modifier = Modifier.fillMaxWidth(),
@@ -395,22 +400,22 @@ fun EmptyState(
     ) {
         Box(
             modifier = Modifier
-                .size(76.dp)
-                .clip(CircleShape)
-                .background(colors.primaryContainer.copy(alpha = 0.7f)),
+                .size(96.dp)
+                .clip(MaterialShapes.SoftBurst.toShape())
+                .background(colors.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = colors.primary,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(38.dp)
             )
         }
         Spacer(modifier = Modifier.height(18.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleLargeEmphasized,
             color = colors.onSurface,
             textAlign = TextAlign.Center
         )
@@ -423,13 +428,14 @@ fun EmptyState(
         )
         if (actionText != null && onAction != null) {
             Spacer(modifier = Modifier.height(20.dp))
-            Button(onClick = onAction, shape = CircleShape) {
+            Button(onClick = onAction, shape = MaterialShapes.Pill.toShape()) {
                 Text(actionText)
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LoadingIndicator(message: String = "Carregando...") {
     Column(
@@ -438,10 +444,9 @@ fun LoadingIndicator(message: String = "Carregando...") {
             .padding(36.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CircularProgressIndicator(
-            color = MaterialTheme.colorScheme.primary,
-            strokeWidth = 3.dp,
-            modifier = Modifier.size(38.dp)
+        androidx.compose.material3.LoadingIndicator(
+            modifier = Modifier.size(48.dp),
+            color = MaterialTheme.colorScheme.primary
         )
         Spacer(modifier = Modifier.height(14.dp))
         Text(
@@ -452,6 +457,7 @@ fun LoadingIndicator(message: String = "Carregando...") {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ErrorState(message: String, onRetry: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -464,8 +470,8 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
     ) {
         Box(
             modifier = Modifier
-                .size(76.dp)
-                .clip(CircleShape)
+                .size(88.dp)
+                .clip(MaterialShapes.Cookie4Sided.toShape())
                 .background(colors.errorContainer),
             contentAlignment = Alignment.Center
         ) {
@@ -473,11 +479,11 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
                 imageVector = Icons.Filled.ErrorOutline,
                 contentDescription = null,
                 tint = colors.error,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(36.dp)
             )
         }
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Algo saiu do ritmo", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+        Text("Algo saiu do ritmo", style = MaterialTheme.typography.titleLargeEmphasized, color = colors.onSurface)
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = message,
@@ -486,7 +492,7 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(20.dp))
-        Button(onClick = onRetry, shape = CircleShape) {
+        Button(onClick = onRetry, shape = MaterialShapes.Pill.toShape()) {
             Text("Tentar novamente")
         }
     }
@@ -496,6 +502,7 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
 /* Secoes, chips e itens de ajuste                                            */
 /* ------------------------------------------------------------------------- */
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SectionHeader(
     title: String,
@@ -517,7 +524,7 @@ fun SectionHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLargeEmphasized,
                 color = colors.onSurface
             )
             if (subtitle != null) {
@@ -533,7 +540,7 @@ fun SectionHeader(
             TextButton(onClick = action) {
                 Text(
                     text = actionText,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLargeEmphasized,
                     color = colors.primary
                 )
             }
@@ -549,7 +556,7 @@ fun SectionDivider() {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FilterChip(
     text: String,
@@ -559,29 +566,27 @@ fun FilterChip(
 ) {
     val colors = MaterialTheme.colorScheme
 
-    androidx.compose.material3.FilterChip(
-        selected = selected,
-        onClick = onClick,
-        shape = CircleShape,
-        leadingIcon = icon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp)) } },
-        label = { Text(text, style = MaterialTheme.typography.labelMedium) },
-        colors = FilterChipDefaults.filterChipColors(
+    ToggleButton(
+        checked = selected,
+        onCheckedChange = { onClick() },
+        shapes = ToggleButtonDefaults.shapesFor(40.dp),
+        colors = ToggleButtonDefaults.tonalToggleButtonColors(
             containerColor = colors.surfaceContainerLowest,
-            selectedContainerColor = colors.primary,
-            labelColor = colors.onSurfaceVariant,
-            selectedLabelColor = colors.onPrimary,
-            iconColor = colors.onSurfaceVariant,
-            selectedLeadingIconColor = colors.onPrimary
+            contentColor = colors.onSurfaceVariant,
+            checkedContainerColor = colors.primary,
+            checkedContentColor = colors.onPrimary
         ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = colors.outlineVariant,
-            selectedBorderColor = colors.primary
-        )
-    )
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelMedium)
+    }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsItem(
     title: String,
@@ -600,13 +605,13 @@ fun SettingsItem(
         verticalAlignment = Alignment.CenterVertically
     ) {
         icon?.let {
-            TonalIcon(icon = it, tint = colors.primary, size = 38.dp)
+            TonalIcon(icon = it, tint = colors.primary, size = 40.dp)
             Spacer(modifier = Modifier.width(14.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmallEmphasized,
                 color = colors.onSurface
             )
             if (subtitle != null) {
@@ -636,6 +641,7 @@ fun SettingsItem(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SwitchItem(
     title: String,
@@ -653,13 +659,13 @@ fun SwitchItem(
         verticalAlignment = Alignment.CenterVertically
     ) {
         icon?.let {
-            TonalIcon(icon = it, tint = colors.primary, size = 38.dp)
+            TonalIcon(icon = it, tint = colors.primary, size = 40.dp)
             Spacer(modifier = Modifier.width(14.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmallEmphasized,
                 color = colors.onSurface
             )
             if (subtitle != null) {
@@ -677,6 +683,7 @@ fun SwitchItem(
 }
 
 /** Cartao de aviso tom suave (permissoes, VPN, erros leves). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NoticeCard(
     icon: ImageVector,
@@ -696,12 +703,12 @@ fun NoticeCard(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TonalIcon(icon = icon, tint = tint, size = 40.dp)
+            TonalIcon(icon = icon, tint = tint, size = 42.dp, shape = MaterialShapes.Cookie4Sided)
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f).animateContentSize()) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -714,7 +721,7 @@ fun NoticeCard(
             if (actionText != null && onAction != null) {
                 Spacer(modifier = Modifier.width(8.dp))
                 TextButton(onClick = onAction) {
-                    Text(actionText, style = MaterialTheme.typography.labelMedium, color = tint)
+                    Text(actionText, style = MaterialTheme.typography.labelMediumEmphasized, color = tint)
                 }
             }
         }

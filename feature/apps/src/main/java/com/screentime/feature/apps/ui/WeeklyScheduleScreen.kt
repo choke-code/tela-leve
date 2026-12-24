@@ -1,6 +1,7 @@
 package com.screentime.feature.apps.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +27,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -36,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,10 +58,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.screentime.core.common.Constants
 import com.screentime.core.common.formatDuration
 import com.screentime.core.domain.model.WeeklySchedule
-import com.screentime.core.ui.theme.BrandColors
+import com.screentime.core.ui.component.FilterChip
 import kotlinx.coroutines.flow.first
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WeeklyScheduleScreen(
     navController: androidx.navigation.NavController,
@@ -83,14 +87,19 @@ fun WeeklyScheduleScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
-                title = { Text("Programação: $appLabel", fontWeight = FontWeight.Medium) },
+                title = {
+                    Text(
+                        text = "Programação: $appLabel",
+                        style = MaterialTheme.typography.titleLargeEmphasized
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.background
                 )
             )
 
@@ -102,16 +111,15 @@ fun WeeklyScheduleScreen(
             ) {
                 Text(
                     text = "Toque em um dia para editar. Segure para copiar a programação do dia.",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 infoMessage?.let { message ->
                     Text(
                         text = message,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = BrandColors.Green
+                        style = MaterialTheme.typography.labelMediumEmphasized,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -182,7 +190,11 @@ fun WeeklyScheduleScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(
+    ExperimentalFoundationApi::class,
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class
+)
 @Composable
 fun DayScheduleCard(
     dayName: String,
@@ -198,16 +210,20 @@ fun DayScheduleCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(100.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(104.dp)
+            .clip(MaterialShapes.Cookie4Sided.toShape())
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = MaterialShapes.Cookie4Sided.toShape(),
         colors = CardDefaults.cardColors(
             containerColor = when {
-                isSelected -> BrandColors.Green.copy(alpha = 0.15f)
-                hasLimit -> BrandColors.Green.copy(alpha = 0.06f)
-                else -> colors.surfaceVariant
+                isSelected -> colors.primaryContainer
+                hasLimit -> colors.surfaceContainerLowest
+                else -> colors.surfaceContainerLow
             },
-            contentColor = if (hasLimit) BrandColors.Green else colors.onSurfaceVariant
+            contentColor = when {
+                isSelected || hasLimit -> colors.onPrimaryContainer
+                else -> colors.onSurfaceVariant
+            }
         )
     ) {
         Box(
@@ -226,16 +242,24 @@ fun DayScheduleCard(
                 ) {
                     Text(
                         text = dayName,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = if (isSelected || hasLimit) colors.onPrimaryContainer else colors.onSurfaceVariant
                     )
                     if (hasLimit) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = "Limite ativo",
-                            tint = BrandColors.Green,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(MaterialShapes.Pill.toShape())
+                                .background(colors.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = "Limite ativo",
+                                tint = colors.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     } else {
                         Icon(
                             imageVector = Icons.Filled.PauseCircle,
@@ -252,15 +276,19 @@ fun DayScheduleCard(
                         limitMillis > 0 -> "Desativado"
                         else -> "Sem limite"
                     },
-                    fontSize = if (hasLimit) 22.sp else 15.sp,
-                    fontWeight = if (hasLimit) FontWeight.Bold else FontWeight.Normal,
-                    color = if (hasLimit) BrandColors.Green else colors.onSurfaceVariant.copy(alpha = 0.8f)
+                    style = if (hasLimit) {
+                        MaterialTheme.typography.headlineSmallEmphasized
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    },
+                    color = if (hasLimit) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.8f)
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DayEditorDialog(
     dayName: String,
@@ -281,7 +309,8 @@ private fun DayEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(dayName, fontWeight = FontWeight.Bold) },
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text(dayName, style = MaterialTheme.typography.titleLargeEmphasized) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -289,10 +318,13 @@ private fun DayEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Limite ativo", fontWeight = FontWeight.Medium)
                         Text(
-                            "Desligue para nao limitar nesse dia",
-                            fontSize = 12.sp,
+                            text = "Limite ativo",
+                            style = MaterialTheme.typography.titleSmallEmphasized
+                        )
+                        Text(
+                            text = "Desligue para nao limitar nesse dia",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -307,6 +339,7 @@ private fun DayEditorDialog(
                         },
                         label = { Text("Horas") },
                         singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
@@ -317,20 +350,23 @@ private fun DayEditorDialog(
                         },
                         label = { Text("Minutos") },
                         singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(30, 60, 120, 180).forEach { preset ->
-                        TextButton(onClick = {
-                            hoursText = (preset / 60).toString()
-                            minutesText = (preset % 60).toString()
-                            enabled = true
-                        }) {
-                            Text(if (preset < 60) "${preset}m" else "${preset / 60}h", fontSize = 12.sp)
-                        }
+                        FilterChip(
+                            text = if (preset < 60) "${preset}min" else "${preset / 60}h",
+                            selected = totalMinutes == preset && enabled,
+                            onClick = {
+                                hoursText = (preset / 60).toString()
+                                minutesText = (preset % 60).toString()
+                                enabled = true
+                            }
+                        )
                     }
                 }
 
@@ -341,7 +377,10 @@ private fun DayEditorDialog(
                         minutesText = (mins % 60).toString()
                         enabled = copiedSchedule.isEnabled
                     }) {
-                        Text("Colar programação de ${copiedSchedule.dayName}")
+                        Text(
+                            text = "Colar programação de ${copiedSchedule.dayName}",
+                            style = MaterialTheme.typography.labelLargeEmphasized
+                        )
                     }
                 }
 
@@ -352,7 +391,7 @@ private fun DayEditorDialog(
             TextButton(
                 onClick = { onSave(totalMinutes, enabled) },
                 enabled = totalMinutes > 0
-            ) { Text("Salvar") }
+            ) { Text("Salvar", style = MaterialTheme.typography.labelLargeEmphasized) }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -3,7 +3,9 @@ package com.screentime.feature.sites.ui
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,8 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -22,17 +27,21 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,7 +66,8 @@ import com.screentime.core.domain.model.BlockedSite
 import com.screentime.core.domain.model.SiteAccessAttempt
 import com.screentime.core.domain.model.SiteSchedule
 import com.screentime.core.domain.repository.SiteRepository
-import com.screentime.core.ui.theme.BrandColors
+import com.screentime.core.ui.component.StatusPill
+import com.screentime.core.ui.component.TonalIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -152,7 +162,7 @@ private fun formatMinutes(minutes: Int): String {
     return String.format(Locale.getDefault(), "%02d:%02d", safe / 60, safe % 60)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SiteDetailScreen(
     navController: NavController,
@@ -164,21 +174,29 @@ fun SiteDetailScreen(
     val site by viewModel.site.collectAsStateWithLifecycle()
     val schedules by viewModel.schedules.collectAsStateWithLifecycle()
     val attempts by viewModel.todayAttempts.collectAsStateWithLifecycle()
+    val colors = MaterialTheme.colorScheme
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val blockedToday = attempts.count { it.wasBlocked }
 
     Scaffold(
+        containerColor = colors.background,
         topBar = {
             TopAppBar(
-                title = { Text(domain, fontWeight = FontWeight.Medium) },
+                title = {
+                    Text(
+                        text = domain,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        maxLines = 1
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = colors.background
                 )
             )
         }
@@ -187,45 +205,96 @@ fun SiteDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.extraLarge)
+                        .background(Brush.linearGradient(listOf(colors.primary, colors.tertiary)))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Language,
-                            contentDescription = null,
-                            tint = BrandColors.Green
+                        Box(
+                            modifier = Modifier
+                                .size(60.dp)
+                                .clip(MaterialShapes.Cookie9Sided.toShape())
+                                .background(colors.primaryFixed),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Language,
+                                contentDescription = null,
+                                tint = colors.onPrimaryFixed,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = domain,
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                color = colors.onPrimary,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StatusPill(
+                                    text = if (site?.blockSubdomains != false) {
+                                        "Com subdomínios"
+                                    } else {
+                                        "Só este domínio"
+                                    },
+                                    color = colors.onPrimary
+                                )
+                                StatusPill(
+                                    text = if (blockedToday > 0) {
+                                        "$blockedToday bloqueio(s) hoje"
+                                    } else {
+                                        "Sem bloqueios hoje"
+                                    },
+                                    color = colors.onPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLowest)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TonalIcon(
+                            icon = Icons.Filled.Language,
+                            tint = colors.primary,
+                            size = 40.dp
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(domain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Text(
-                                text = if (site?.blockSubdomains != false) {
-                                    "Bloqueia subdomínios também"
-                                } else {
-                                    "Apenas este domínio"
-                                },
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Bloquear este site",
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                color = colors.onSurface
                             )
                             Text(
-                                text = if (blockedToday > 0) {
-                                    "$blockedToday acesso(s) bloqueado(s) hoje"
-                                } else {
-                                    "Nenhum acesso bloqueado hoje"
-                                },
-                                fontSize = 12.sp,
-                                color = BrandColors.Green
+                                text = if (site?.isEnabled == true) "Ativo agora" else "Desativado",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
                             )
                         }
                         Switch(
@@ -239,19 +308,20 @@ fun SiteDetailScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLowest)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         Text(
                             text = "Horários de bloqueio",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = colors.onSurface
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "Desligue um dia para liberar o site naquele dia. Toque no horário para mudar o período.",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         SiteScheduleRows(
@@ -266,7 +336,8 @@ fun SiteDetailScreen(
             item {
                 OutlinedButton(
                     onClick = { showDeleteConfirm = true },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialShapes.Pill.toShape()
                 ) {
                     Icon(Icons.Filled.Delete, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
@@ -279,14 +350,15 @@ fun SiteDetailScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Excluir $domain?") },
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text("Excluir $domain?", style = MaterialTheme.typography.titleLargeEmphasized) },
             text = { Text("O site deixará de ser bloqueado e todo o histórico dele será removido.") },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
                     viewModel.deleteSite(domain)
                     navController.popBackStack()
-                }) { Text("Excluir") }
+                }) { Text("Excluir", style = MaterialTheme.typography.labelLargeEmphasized) }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancelar") }
@@ -295,7 +367,7 @@ fun SiteDetailScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SiteScheduleScreen(
     navController: NavController,
@@ -306,16 +378,23 @@ fun SiteScheduleScreen(
     val schedules by viewModel.schedules.collectAsStateWithLifecycle()
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Programação: $domain", fontWeight = FontWeight.Medium) },
+                title = {
+                    Text(
+                        text = "Programação: $domain",
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        maxLines = 1
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.background
                 )
             )
         }
@@ -324,11 +403,11 @@ fun SiteScheduleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(16.dp)
+                .padding(20.dp)
         ) {
             Text(
                 text = "Toque no horário para mudar o período de bloqueio.",
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -341,6 +420,7 @@ fun SiteScheduleScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SiteScheduleRows(
     schedules: List<SiteSchedule>,
@@ -348,6 +428,7 @@ private fun SiteScheduleRows(
     onEditTime: (dayOfWeek: Int, startMinutes: Int, endMinutes: Int) -> Unit
 ) {
     val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
 
     Column {
         Constants.DAYS_OF_WEEK.forEachIndexed { index, day ->
@@ -357,41 +438,49 @@ private fun SiteScheduleRows(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = Constants.DAY_NAMES[day] ?: "",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = if (blocked) colors.onSurface else colors.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(
-                    onClick = {
-                        pickTime(context, schedule?.startTimeMinutes ?: 0) { start ->
-                            pickTime(context, schedule?.endTimeMinutes ?: 1439) { end ->
-                                onEditTime(day, start, end)
-                            }
-                        }
-                    },
-                    enabled = blocked
+                Surface(
+                    shape = MaterialShapes.Pill.toShape(),
+                    color = if (blocked) colors.primaryContainer else colors.surfaceContainerHigh,
+                    modifier = Modifier.clip(MaterialShapes.Pill.toShape())
                 ) {
-                    Text(
-                        text = when {
-                            !blocked -> "Liberado"
-                            schedule == null || schedule.isAllDay -> "Todo o dia"
-                            else -> "${formatMinutes(schedule.startTimeMinutes)} - ${formatMinutes(schedule.endTimeMinutes)}"
+                    TextButton(
+                        onClick = {
+                            pickTime(context, schedule?.startTimeMinutes ?: 0) { start ->
+                                pickTime(context, schedule?.endTimeMinutes ?: 1439) { end ->
+                                    onEditTime(day, start, end)
+                                }
+                            }
                         },
-                        fontSize = 13.sp
-                    )
+                        enabled = blocked
+                    ) {
+                        Text(
+                            text = when {
+                                !blocked -> "Liberado"
+                                schedule == null || schedule.isAllDay -> "Todo o dia"
+                                else -> "${formatMinutes(schedule.startTimeMinutes)} - ${formatMinutes(schedule.endTimeMinutes)}"
+                            },
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = if (blocked) colors.onPrimaryContainer else colors.onSurfaceVariant
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Switch(
                     checked = blocked,
                     onCheckedChange = { onToggle(day, it) }
                 )
             }
             if (index < Constants.DAYS_OF_WEEK.lastIndex) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
             }
         }
     }

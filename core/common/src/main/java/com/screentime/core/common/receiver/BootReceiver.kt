@@ -19,30 +19,18 @@ class BootReceiver : BroadcastReceiver() {
             Log.d("BootReceiver", "Boot completed: $action")
 
             val prefs = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
-            val monitoringEnabled = prefs.getBoolean("monitoring_enabled", true)
             val vpnEnabled = prefs.getBoolean("vpn_enabled", false)
             val autoStartVpn = prefs.getBoolean("auto_start_vpn", true)
 
-            if (monitoringEnabled) {
-                runCatching {
-                    ContextCompat.startForegroundService(
-                        context,
-                        Intent().setClassName(
-                            context,
-                            "com.screentime.feature.blocking.service.AppMonitorService"
-                        )
-                    )
-                }
-            }
+            // O monitor (servico de acessibilidade) e religado pelo proprio
+            // Android no boot, sem precisar de startService/foreground service.
 
             // Com DNS privado fixo a VPN local derruba a resolucao do sistema
             // ("nao foi possivel acessar o servidor DNS privado"). Melhor nao
             // religar sozinho e deixar o usuario escolher na tela Sites.
             if (vpnEnabled && autoStartVpn && !context.isPrivateDnsStrict()) {
                 runCatching {
-                    android.net.VpnService.prepare(context)
-                    ContextCompat.startForegroundService(
-                        context,
+                    context.startService(
                         Intent().setClassName(
                             context,
                             "com.screentime.feature.sites.service.DnsVpnService"
