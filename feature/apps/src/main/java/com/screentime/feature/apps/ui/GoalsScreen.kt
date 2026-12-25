@@ -135,7 +135,7 @@ fun GoalsScreen(
                     EmptyState(
                         icon = Icons.Filled.Flag,
                         title = "Nenhuma meta ativa",
-                        message = "Escolha um ou mais apps, um limite semanal e por quanto tempo (1 semana, 3 semanas ou 1 mês)."
+                        message = "Escolha um ou mais apps, o limite diário de cada um e por quanto tempo (1 semana, 3 semanas ou 1 mês)."
                     )
                 }
             } else {
@@ -186,12 +186,6 @@ fun GoalCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val goal = goalUi.goal
-    val animatedProgress by animateFloatAsState(
-        targetValue = goalUi.progress,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "goalProgress"
-    )
-    val accent = if (goalUi.isOverLimit) colors.error else colors.primary
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -221,51 +215,18 @@ fun GoalCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            LinearWavyProgressIndicator(
-                progress = { animatedProgress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(14.dp),
-                color = accent,
-                trackColor = colors.surfaceContainerHigh
-            )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Nesta semana: ${goalUi.weeklyUsedMillis.formatDuration()} de ${goal.weeklyLimitMillis.formatDuration()}",
-                style = MaterialTheme.typography.titleSmallEmphasized,
-                color = colors.onSurface
+                text = "Limite diário por app (zera todo dia). Travado até o fim da meta.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = if (goalUi.isOverLimit) {
-                    "Limite semanal atingido — apps bloqueados até domingo"
-                } else {
-                    "Restam ${goalUi.remainingMillis.formatDuration()} nesta semana"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = if (goalUi.isOverLimit) colors.error else colors.onSurfaceVariant
-            )
+            Spacer(modifier = Modifier.height(10.dp))
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                goalUi.apps.take(6).forEach { app ->
-                    AppIcon(
-                        packageName = app.packageName,
-                        size = 26.dp,
-                        cornerRadius = 8.dp
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                goalUi.apps.forEach { appUi ->
+                    GoalAppRow(appUi = appUi)
                 }
-                Text(
-                    text = goalUi.appNames,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
             }
 
             if (onEnd != null) {
@@ -285,6 +246,56 @@ fun GoalCard(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun GoalAppRow(appUi: GoalAppUi) {
+    val colors = MaterialTheme.colorScheme
+    val animatedProgress by animateFloatAsState(
+        targetValue = appUi.progress,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "goalAppProgress"
+    )
+    val accent = if (appUi.isOverLimit) colors.error else colors.primary
+
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(
+                packageName = appUi.app.packageName,
+                size = 32.dp,
+                cornerRadius = 10.dp
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = appUi.app.label,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (appUi.isOverLimit) {
+                        "Hoje: ${appUi.usedTodayMillis.formatDuration()} de ${appUi.limitMillis.formatDuration()}/dia • atingido"
+                    } else {
+                        "Hoje: ${appUi.usedTodayMillis.formatDuration()} de ${appUi.limitMillis.formatDuration()}/dia"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (appUi.isOverLimit) colors.error else colors.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        LinearWavyProgressIndicator(
+            progress = { animatedProgress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp),
+            color = accent,
+            trackColor = colors.surfaceContainerHigh
+        )
     }
 }
 
@@ -313,10 +324,10 @@ private fun GoalHistoryCard(goalUi: GoalUi) {
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = goalUi.appNames,
+                        text = goalUi.limitsSummary,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -356,10 +367,10 @@ fun ActiveGoalSummaryCard(goalUi: GoalUi, onClick: () -> Unit) {
                         color = colors.onSurface
                     )
                     Text(
-                        text = "Restam ${goal.daysRemaining()} dia(s) • apps: ${goalUi.appNames}",
+                        text = "Restam ${goal.daysRemaining()} dia(s) • ${goalUi.limitsSummary}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -382,9 +393,9 @@ fun ActiveGoalSummaryCard(goalUi: GoalUi, onClick: () -> Unit) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = if (goalUi.isOverLimit) {
-                    "Limite semanal atingido: ${goalUi.weeklyUsedMillis.formatDuration()} de ${goal.weeklyLimitMillis.formatDuration()}"
+                    "Limite diário atingido em algum app da meta"
                 } else {
-                    "Nesta semana: ${goalUi.weeklyUsedMillis.formatDuration()} de ${goal.weeklyLimitMillis.formatDuration()}"
+                    "Hoje: ${goalUi.totalUsedMillis.formatDuration()} de ${goalUi.totalLimitMillis.formatDuration()} (soma dos apps)"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = if (goalUi.isOverLimit) colors.error else colors.onSurfaceVariant
@@ -419,7 +430,7 @@ fun GoalsEntryCard(onClick: () -> Unit) {
                     color = colors.onSurface
                 )
                 Text(
-                    text = "Trave um limite semanal em um ou mais apps por 1 semana, 3 semanas ou 1 mês",
+                    text = "Trave um limite diário em um ou mais apps por 1 semana, 3 semanas ou 1 mês",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )

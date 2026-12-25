@@ -286,7 +286,7 @@ fun LockOverlayContent(
             Text(
                 text = when {
                     isSiteBlock -> "Site bloqueado"
-                    goalLimited -> "Meta semanal atingida"
+                    goalLimited -> "Meta diária atingida"
                     else -> "Tempo esgotado"
                 },
                 style = MaterialTheme.typography.headlineLargeEmphasized,
@@ -297,7 +297,7 @@ fun LockOverlayContent(
             Text(
                 text = when {
                     isSiteBlock -> "$blockedSite esta na sua lista de sites bloqueados."
-                    goalLimited -> "Voce usou todo o tempo da sua meta semanal para $label."
+                    goalLimited -> "Voce usou todo o limite diário de $label da sua meta."
                     else -> "Voce usou todo o tempo de $label hoje."
                 },
                 style = MaterialTheme.typography.bodyLarge,
@@ -309,7 +309,7 @@ fun LockOverlayContent(
             Text(
                 text = when {
                     isSiteBlock -> "Para liberar, desative o site na aba Sites do Tela Leve."
-                    goalLimited -> "A meta recomeca no domingo. Para encerrar antes, use Metas no Tela Leve (pede PIN)."
+                    goalLimited -> "Amanhã o contador recomeça. Para encerrar a meta antes do prazo, use Metas no Tela Leve (pede PIN)."
                     else -> "Amanha o contador recomeca. Descanse um pouco."
                 },
                 style = MaterialTheme.typography.bodyMedium,

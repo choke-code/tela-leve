@@ -25,9 +25,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
 import com.screentime.core.common.Constants
-import com.screentime.core.common.getTodayEndMillis
 import com.screentime.core.common.getTodayStartMillis
-import com.screentime.core.common.getWeekStartMillis
 import com.screentime.core.common.isMonitorAccessibilityEnabled
 import com.screentime.core.database.AppDatabase
 import com.screentime.core.domain.model.Goal
@@ -740,15 +738,12 @@ class AppMonitorService : AccessibilityService() {
         }
 
         val goal = findActiveGoalForPackage(dao, packageName, now)
-        if (goal != null && goal.weeklyLimitMillis > 0) {
-            val weekStart = getWeekStartMillis()
-            val weekEnd = getTodayEndMillis()
-            val stored = dao.getUsageSumForPackagesOnce(goal.packages, weekStart, weekEnd)
-            val currentPkg = currentForegroundPackage
-            val inFlight = if (currentPkg != null && goal.packages.contains(currentPkg)) {
-                inFlightMillis(currentPkg, now)
-            } else 0L
-            val goalRemaining = goal.weeklyLimitMillis - (stored + inFlight)
+        val goalLimit = goal?.limitFor(packageName) ?: 0L
+        if (goalLimit > 0) {
+            val todayStart = getTodayStartMillis()
+            val usage = dao.getUsageHistory(packageName, todayStart).firstOrNull()
+            val used = (usage?.totalForegroundMillis ?: 0L) + inFlightMillis(packageName, now)
+            val goalRemaining = goalLimit - used
             if (remaining == null || goalRemaining < remaining) {
                 remaining = goalRemaining
                 goalLimited = true
@@ -864,9 +859,9 @@ class AppMonitorService : AccessibilityService() {
     private fun sendLimitNotification(packageName: String, goalLimited: Boolean = false) {
         val label = getAppLabel(packageName)
         val notification = NotificationCompat.Builder(this, CHANNEL_LIMITS)
-            .setContentTitle(if (goalLimited) "Meta semanal atingida" else "Limite atingido")
+            .setContentTitle(if (goalLimited) "Meta diária atingida" else "Limite atingido")
             .setContentText(
-                if (goalLimited) "$label atingiu o limite semanal da sua meta"
+                if (goalLimited) "$label atingiu o limite diário da sua meta"
                 else "$label excedeu o tempo limite diario"
             )
             .setSmallIcon(android.R.drawable.ic_dialog_alert)

@@ -57,8 +57,8 @@ interface AppRepository {
     fun getAllGoals(): Flow<List<Goal>>
     suspend fun getAllGoalsOnce(): List<Goal>
     suspend fun endGoalEarly(id: Long, now: Long = System.currentTimeMillis())
-    suspend fun getWeeklyUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Long
-    fun observeWeeklyUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Flow<Long>
+    suspend fun getUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Long
+    fun observeUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Flow<Long>
 
     /** Meta ativa que inclui o app, se houver. */
     suspend fun getActiveGoalForPackage(packageName: String, now: Long = System.currentTimeMillis()): Goal? =

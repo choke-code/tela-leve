@@ -30,7 +30,7 @@ import com.screentime.core.domain.model.WeeklySchedule
         SiteAccessAttempt::class,
         Goal::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -48,8 +48,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "screen_time_database"
                 )
-                    .addMigrations(MIGRATION_1_2) // placeholder for future
-                    .fallbackToDestructiveMigration() // safe for v1
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance
                 instance
@@ -65,6 +65,28 @@ abstract class AppDatabase : RoomDatabase() {
                         `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                         `packageNames` TEXT NOT NULL,
                         `weeklyLimitMillis` INTEGER NOT NULL,
+                        `durationDays` INTEGER NOT NULL,
+                        `startAt` INTEGER NOT NULL,
+                        `endAt` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `endedEarlyAt` INTEGER
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        // v3: metas passam a ter limite DIARIO por app (appLimits) em vez de
+        // limite semanal compartilhado. A tabela goals foi criada na v2 (sem
+        // dados relevantes ainda), entao recriamos com o schema novo.
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("DROP TABLE IF EXISTS `goals`")
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `goals` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `appLimits` TEXT NOT NULL,
                         `durationDays` INTEGER NOT NULL,
                         `startAt` INTEGER NOT NULL,
                         `endAt` INTEGER NOT NULL,

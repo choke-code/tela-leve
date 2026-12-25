@@ -53,7 +53,6 @@ import androidx.navigation.NavController
 import com.screentime.core.common.formatDuration
 import com.screentime.core.domain.model.Goal
 import com.screentime.core.ui.component.AppIcon
-import com.screentime.core.ui.component.FilterChip
 import com.screentime.core.ui.component.SectionHeader
 
 private data class DurationOption(
@@ -82,6 +81,19 @@ private val durationOptions = listOf(
     )
 )
 
+/** Input de limite diario de um app da meta. */
+private data class LimitInput(
+    val hours: String = "1",
+    val minutes: String = "0"
+) {
+    val totalMinutes: Int
+        get() = (hours.toIntOrNull()?.coerceIn(0, 99) ?: 0) * 60 +
+            (minutes.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+
+    val millis: Long
+        get() = totalMinutes * 60_000L
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun GoalCreateScreen(
@@ -93,19 +105,13 @@ fun GoalCreateScreen(
     val activeGoalPackages by viewModel.activeGoalPackages.collectAsStateWithLifecycle()
 
     var durationDays by remember { mutableStateOf(Goal.RECOMMENDED_DURATION_DAYS) }
-    var hoursText by remember { mutableStateOf("2") }
-    var minutesText by remember { mutableStateOf("0") }
-    var selected by remember { mutableStateOf(setOf<String>()) }
+    var limitInputs by remember { mutableStateOf<Map<String, LimitInput>>(emptyMap()) }
     var query by remember { mutableStateOf("") }
-    var weekUsage by remember { mutableStateOf(0L) }
+    var todayUsage by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
 
-    val hours = hoursText.toIntOrNull()?.coerceIn(0, 99) ?: 0
-    val minutes = minutesText.toIntOrNull()?.coerceIn(0, 59) ?: 0
-    val weeklyMinutes = hours * 60 + minutes
-    val weeklyMillis = weeklyMinutes * 60_000L
-
-    LaunchedEffect(selected) {
-        weekUsage = viewModel.currentWeekUsage(selected.toList())
+    val selected = limitInputs.keys
+    LaunchedEffect(selected.toList()) {
+        todayUsage = viewModel.currentTodayUsage(selected.toList())
     }
 
     val visibleApps = remember(allApps, query) {
@@ -118,6 +124,8 @@ fun GoalCreateScreen(
             .sortedBy { it.label.lowercase() }
     }
 
+    val labelsByPackage = remember(allApps) { allApps.associate { it.packageName to it.label } }
+    val limitsValid = limitInputs.isNotEmpty() && limitInputs.values.all { it.millis > 0 }
     val colors = MaterialTheme.colorScheme
 
     Scaffold(
@@ -145,8 +153,8 @@ fun GoalCreateScreen(
         ) {
             item {
                 Text(
-                    text = "Durante a meta, o tempo dos apps escolhidos é somado e bloqueado ao atingir o limite de cada semana. " +
-                        "Encerrar antes do prazo ou mexer nos limites desses apps exige PIN.",
+                    text = "Durante a meta, cada app escolhido tem o seu próprio limite diário, que zera todo dia. " +
+                        "O limite fica travado pelo período escolhido: encerrar antes do prazo ou mexer nos limites desses apps exige PIN.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
@@ -183,62 +191,12 @@ fun GoalCreateScreen(
                 }
             }
 
-            item { SectionHeader(title = "Limite semanal", subtitle = "Somando todos os apps da meta. Zera todo domingo.") }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
-                            value = hoursText,
-                            onValueChange = { new ->
-                                if (new.length <= 2 && new.all { it.isDigit() }) hoursText = new
-                            },
-                            label = { Text("Horas") },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.medium,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = minutesText,
-                            onValueChange = { new ->
-                                if (new.length <= 2 && new.all { it.isDigit() }) minutesText = new
-                            },
-                            label = { Text("Minutos") },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.medium,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(60, 120, 180, 300, 600).forEach { preset ->
-                            FilterChip(
-                                text = if (preset < 60) "${preset}min" else "${preset / 60}h",
-                                selected = weeklyMinutes == preset,
-                                onClick = {
-                                    hoursText = (preset / 60).toString()
-                                    minutesText = (preset % 60).toString()
-                                }
-                            )
-                        }
-                    }
-                    if (weeklyMinutes > 0) {
-                        Text(
-                            text = "Limite: ${weeklyMillis.formatDuration()} por semana",
-                            style = MaterialTheme.typography.titleSmallEmphasized,
-                            color = colors.onSurface
-                        )
-                    } else {
-                        Text(
-                            text = "Defina pelo menos 1 minuto por semana.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error
-                        )
-                    }
-                }
+                SectionHeader(
+                    title = "Apps da meta",
+                    subtitle = "Escolha um ou mais apps e defina o limite diário de cada um"
+                )
             }
-
-            item { SectionHeader(title = "Apps da meta", subtitle = "Escolha um ou mais apps") }
             item {
                 OutlinedTextField(
                     value = query,
@@ -260,7 +218,11 @@ fun GoalCreateScreen(
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.large)
                         .clickable(enabled = !inOtherGoal) {
-                            selected = if (checked) selected - app.packageName else selected + app.packageName
+                            limitInputs = if (checked) {
+                                limitInputs - app.packageName
+                            } else {
+                                limitInputs + (app.packageName to LimitInput())
+                            }
                         }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -288,29 +250,58 @@ fun GoalCreateScreen(
                         enabled = !inOtherGoal,
                         onCheckedChange = { nowChecked ->
                             if (!inOtherGoal) {
-                                selected = if (nowChecked) selected + app.packageName
-                                else selected - app.packageName
+                                limitInputs = if (nowChecked) {
+                                    limitInputs + (app.packageName to LimitInput())
+                                } else {
+                                    limitInputs - app.packageName
+                                }
                             }
                         }
                     )
                 }
             }
 
+            if (limitInputs.isNotEmpty()) {
+                item {
+                    SectionHeader(
+                        title = "Limite diário por app",
+                        subtitle = "Zera todo dia. Cada app tem o seu próprio limite."
+                    )
+                }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        limitInputs.forEach { (pkg, input) ->
+                            val label = labelsByPackage[pkg] ?: pkg
+                            val usedToday = todayUsage[pkg] ?: 0L
+                            LimitInputRow(
+                                packageName = pkg,
+                                label = label,
+                                input = input,
+                                usedTodayMillis = usedToday,
+                                onChange = { newInput ->
+                                    limitInputs = limitInputs + (pkg to newInput)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (selected.isNotEmpty()) {
+                    if (limitInputs.isNotEmpty()) {
                         Text(
-                            text = "${selected.size} app(s) selecionado(s)" +
-                                if (weekUsage > 0) {
-                                    " • já usaram ${weekUsage.formatDuration()} nesta semana"
-                                } else "",
+                            text = "${limitInputs.size} app(s) selecionado(s)",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
                         )
                     }
-                    if (selected.isNotEmpty() && weeklyMinutes > 0 && weekUsage >= weeklyMillis) {
+                    val overNow = limitInputs.any { (pkg, input) ->
+                        input.millis > 0 && (todayUsage[pkg] ?: 0L) >= input.millis
+                    }
+                    if (overNow) {
                         Text(
-                            text = "Nesta semana esses apps já somam ${weekUsage.formatDuration()}: a meta bloqueia na hora.",
+                            text = "Algum app selecionado já passou desse limite hoje: a meta bloqueia na hora.",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.error
                         )
@@ -326,12 +317,11 @@ fun GoalCreateScreen(
                     Button(
                         onClick = {
                             viewModel.createGoal(
-                                packages = selected.toList(),
-                                weeklyLimitMillis = weeklyMillis,
+                                limitsMillis = limitInputs.mapValues { it.value.millis },
                                 durationDays = durationDays
                             ) { navController.popBackStack() }
                         },
-                        enabled = pinLockEnabled && selected.isNotEmpty() && weeklyMinutes > 0,
+                        enabled = pinLockEnabled && limitsValid,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp),
@@ -341,6 +331,95 @@ fun GoalCreateScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LimitInputRow(
+    packageName: String,
+    label: String,
+    input: LimitInput,
+    usedTodayMillis: Long,
+    onChange: (LimitInput) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val millis = input.millis
+    val blockedNow = millis > 0 && usedTodayMillis >= millis
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLowest)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(packageName = packageName, size = 36.dp, cornerRadius = 11.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (blockedNow) {
+                            "Hoje já usou ${usedTodayMillis.formatDuration()}: bloqueia na hora"
+                        } else if (usedTodayMillis > 0) {
+                            "Hoje já usou ${usedTodayMillis.formatDuration()}"
+                        } else {
+                            "Sem uso hoje"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (blockedNow) colors.error else colors.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = input.hours,
+                    onValueChange = { new ->
+                        if (new.length <= 2 && new.all { it.isDigit() }) {
+                            onChange(input.copy(hours = new))
+                        }
+                    },
+                    label = { Text("Horas") },
+                    suffix = { Text("h") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = input.minutes,
+                    onValueChange = { new ->
+                        if (new.length <= 2 && new.all { it.isDigit() }) {
+                            onChange(input.copy(minutes = new))
+                        }
+                    },
+                    label = { Text("Minutos") },
+                    suffix = { Text("min") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (millis > 0) {
+                    "Limite diário: ${millis.formatDuration()}/dia"
+                } else {
+                    "Defina pelo menos 1 minuto por dia."
+                },
+                style = if (millis > 0) MaterialTheme.typography.labelMedium
+                else MaterialTheme.typography.labelMedium,
+                color = if (millis > 0) colors.onSurfaceVariant else colors.error
+            )
         }
     }
 }

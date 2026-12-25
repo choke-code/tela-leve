@@ -2,8 +2,8 @@ package com.screentime.feature.apps.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.screentime.core.common.getTodayEndMillis
-import com.screentime.core.common.getWeekStartMillis
+import com.screentime.core.common.formatDuration
+import com.screentime.core.common.getTodayStartMillis
 import com.screentime.core.data.AppLockManager
 import com.screentime.core.data.PinGuard
 import com.screentime.core.data.PinRequest
@@ -11,41 +11,60 @@ import com.screentime.core.domain.model.AppInfo
 import com.screentime.core.domain.model.Goal
 import com.screentime.core.domain.repository.AppRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Estado de uma meta pronto para a UI (com apps resolvidos e uso da semana). */
-data class GoalUi(
-    val goal: Goal,
-    val apps: List<AppInfo>,
-    val weeklyUsedMillis: Long,
-    val isActive: Boolean
+/** Um app dentro da meta, com o limite diario e o uso de hoje. */
+data class GoalAppUi(
+    val app: AppInfo,
+    val limitMillis: Long,
+    val usedTodayMillis: Long
 ) {
     val remainingMillis: Long
-        get() = (goal.weeklyLimitMillis - weeklyUsedMillis).coerceAtLeast(0L)
+        get() = (limitMillis - usedTodayMillis).coerceAtLeast(0L)
 
     val progress: Float
-        get() = if (goal.weeklyLimitMillis > 0) {
-            (weeklyUsedMillis.toFloat() / goal.weeklyLimitMillis).coerceIn(0f, 1f)
+        get() = if (limitMillis > 0) {
+            (usedTodayMillis.toFloat() / limitMillis).coerceIn(0f, 1f)
         } else 0f
 
     val isOverLimit: Boolean
-        get() = isActive && weeklyUsedMillis >= goal.weeklyLimitMillis
-
-    val appNames: String
-        get() = apps.joinToString(", ") { it.label }
+        get() = limitMillis > 0 && usedTodayMillis >= limitMillis
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+/** Estado de uma meta pronto para a UI. */
+data class GoalUi(
+    val goal: Goal,
+    val apps: List<GoalAppUi>,
+    val isActive: Boolean
+) {
+    val totalLimitMillis: Long
+        get() = apps.sumOf { it.limitMillis }
+
+    val totalUsedMillis: Long
+        get() = apps.sumOf { it.usedTodayMillis }
+
+    val progress: Float
+        get() = if (totalLimitMillis > 0) {
+            (totalUsedMillis.toFloat() / totalLimitMillis).coerceIn(0f, 1f)
+        } else 0f
+
+    val isOverLimit: Boolean
+        get() = isActive && apps.any { it.isOverLimit }
+
+    val appNames: String
+        get() = apps.joinToString(", ") { it.app.label }
+
+    val limitsSummary: String
+        get() = apps.joinToString(", ") { "${it.app.label} ${it.limitMillis.formatDuration()}/dia" }
+}
+
 @HiltViewModel
 class GoalsViewModel @Inject constructor(
     private val appRepository: AppRepository,
@@ -74,63 +93,56 @@ class GoalsViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    /**
-     * Todas as metas com o uso semanal somado dos seus apps. Metas ativas
-     * observam o uso da semana atual; concluidas ficam com uso 0.
-     */
+    /** Todas as metas com o uso de HOJE de cada app. */
     val goalUis: StateFlow<List<GoalUi>> =
-        combine(appRepository.getAllGoals(), appRepository.getAllApps()) { goals, apps ->
-            goals to apps
+        combine(
+            appRepository.getAllGoals(),
+            appRepository.getAllApps(),
+            appRepository.getUsageHistoryForDate(getTodayStartMillis())
+        ) { goals, apps, usage ->
+            Triple(goals, apps, usage)
         }
-            .flatMapLatest { (goals, apps) -> buildGoalUis(goals, apps) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    private fun buildGoalUis(goals: List<Goal>, apps: List<AppInfo>): Flow<List<GoalUi>> {
-        val appsMap = apps.associateBy { it.packageName }
-        val now = System.currentTimeMillis()
-        val active = goals.filter { it.isActiveAt(now) }
-        val toUi: (Goal, Long) -> GoalUi = { goal, used ->
-            GoalUi(
-                goal = goal,
-                apps = goal.packages.map { pkg ->
-                    appsMap[pkg] ?: AppInfo(packageName = pkg, label = pkg, isSystemApp = false)
-                },
-                weeklyUsedMillis = used,
-                isActive = active.any { it.id == goal.id }
-            )
-        }
-        if (active.isEmpty()) {
-            val ordered = goals.map { toUi(it, 0L) }
-                .sortedByDescending { it.goal.createdAt }
-            return flowOf(ordered)
-        }
-        val weekStart = getWeekStartMillis()
-        val weekEnd = getTodayEndMillis()
-        val usageFlows = active.map { goal ->
-            appRepository.observeWeeklyUsageForPackages(goal.packages, weekStart, weekEnd)
-        }
-        return combine(usageFlows) { usages: Array<Long> ->
-            val usageById = active.mapIndexed { index, goal -> goal.id to usages[index] }.toMap()
-            goals.map { toUi(it, usageById[it.id] ?: 0L) }
-                .sortedWith(
+            .map { (goals, apps, usage) ->
+                val now = System.currentTimeMillis()
+                val appsMap = apps.associateBy { it.packageName }
+                val usedByPackage = usage.associate { it.packageName to it.totalForegroundMillis }
+                goals.map { goal ->
+                    val goalApps = goal.limits.map { (pkg, limit) ->
+                        val app = appsMap[pkg]
+                            ?: AppInfo(packageName = pkg, label = pkg, isSystemApp = false)
+                        GoalAppUi(
+                            app = app,
+                            limitMillis = limit,
+                            usedTodayMillis = usedByPackage[pkg] ?: 0L
+                        )
+                    }.sortedByDescending { it.limitMillis }
+                    GoalUi(
+                        goal = goal,
+                        apps = goalApps,
+                        isActive = goal.isActiveAt(now)
+                    )
+                }.sortedWith(
                     compareByDescending<GoalUi> { it.isActive }
                         .thenByDescending { it.goal.createdAt }
                 )
-        }
-    }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Salva o PIN (usado quando o usuario cria o PIN na tela de Metas). */
     fun savePin(pin: String) {
         viewModelScope.launch { appLockManager.setPin(pin) }
     }
 
+    /**
+     * Cria a meta com um limite DIARIO para cada app.
+     * [limitsMillis] mapeia pacote -> limite diario em millis.
+     */
     fun createGoal(
-        packages: List<String>,
-        weeklyLimitMillis: Long,
+        limitsMillis: Map<String, Long>,
         durationDays: Int,
         onDone: () -> Unit = {}
     ) {
-        if (packages.isEmpty() || weeklyLimitMillis <= 0) return
+        if (limitsMillis.isEmpty() || limitsMillis.values.any { it <= 0 }) return
         if (durationDays !in Goal.DURATION_OPTIONS) return
         viewModelScope.launch {
             if (!appLockManager.isLockEnabled()) return@launch
@@ -140,12 +152,11 @@ class GoalsViewModel @Inject constructor(
                 .filter { it.isActiveAt(now) }
                 .flatMap { it.packages }
                 .toSet()
-            val allowed = packages.filterNot { it in alreadyInGoal }
+            val allowed = limitsMillis.filterKeys { it !in alreadyInGoal }
             if (allowed.isEmpty()) return@launch
             appRepository.createGoal(
                 Goal(
-                    packageNames = allowed.joinToString(","),
-                    weeklyLimitMillis = weeklyLimitMillis,
+                    appLimits = Goal.encodeLimits(allowed),
                     durationDays = durationDays,
                     startAt = now,
                     endAt = now + durationDays * Goal.DAY_MS,
@@ -161,15 +172,19 @@ class GoalsViewModel @Inject constructor(
         viewModelScope.launch {
             pinGuard.runOrRequest(
                 title = "Encerrar meta",
-                message = "Confirme para encerrar a meta de ${goal.durationLabel} antes do prazo. O limite semanal dela será removido."
+                message = "Confirme para encerrar a meta de ${goal.durationLabel} antes do prazo. O limite diário dela será removido."
             ) {
                 viewModelScope.launch { appRepository.endGoalEarly(goal.id) }
             }
         }
     }
 
-    /** Uso somado dos apps selecionados na semana atual. */
-    suspend fun currentWeekUsage(packages: List<String>): Long =
-        if (packages.isEmpty()) 0L
-        else appRepository.getWeeklyUsageForPackages(packages, getWeekStartMillis(), getTodayEndMillis())
+    /** Uso de hoje (pacote -> millis) dos apps selecionados. */
+    suspend fun currentTodayUsage(packages: List<String>): Map<String, Long> {
+        if (packages.isEmpty()) return emptyMap()
+        val today = appRepository.getUsageHistoryForDate(getTodayStartMillis()).first()
+        return today
+            .filter { it.packageName in packages }
+            .associate { it.packageName to it.totalForegroundMillis }
+    }
 }

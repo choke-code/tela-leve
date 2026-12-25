@@ -129,10 +129,10 @@ class AppsRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getWeeklyUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Long =
+    override suspend fun getUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Long =
         if (packages.isEmpty()) 0L else appDao.getUsageSumForPackagesOnce(packages, startDate, endDate)
 
-    override fun observeWeeklyUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Flow<Long> =
+    override fun observeUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Flow<Long> =
         if (packages.isEmpty()) flowOf(0L) else appDao.getUsageSumForPackages(packages, startDate, endDate)
     
     // --- Feature-specific methods ---
