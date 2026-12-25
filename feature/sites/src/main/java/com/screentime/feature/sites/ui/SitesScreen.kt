@@ -86,8 +86,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.screentime.core.common.isAnyVpnActive
 import com.screentime.core.common.isPrivateDnsStrict
 import com.screentime.core.common.openPrivateDnsSettings
+import com.screentime.core.common.openVpnSettings
 import com.screentime.core.ui.component.EmptyState
 import com.screentime.core.ui.component.LeveHeader
 import com.screentime.core.ui.component.LoadingIndicator
@@ -119,6 +121,8 @@ fun SitesScreen(
     var showRemoveConfirm by remember { mutableStateOf(false) }
     var pendingBulk by remember { mutableStateOf<BulkPresetAdd?>(null) }
     var showDnsConflict by remember { mutableStateOf(false) }
+    var showOtherVpnDialog by remember { mutableStateOf(false) }
+    var otherVpnActive by remember { mutableStateOf(context.isAnyVpnActive() && !vpnActive) }
     var banner by remember { mutableStateOf<String?>(null) }
     var lastBanner by remember { mutableStateOf("") }
 
@@ -128,10 +132,23 @@ fun SitesScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 privateDnsStrict = context.isPrivateDnsStrict()
+                otherVpnActive = context.isAnyVpnActive() && !DnsVpnService.isVpnActive()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Detecta VPNs de outros apps (ex.: SocksLite), que disputam a VPN unica
+    // do Android com o filtro por DNS do Tela Leve.
+    LaunchedEffect(vpnActive) {
+        otherVpnActive = context.isAnyVpnActive() && !DnsVpnService.isVpnActive()
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            otherVpnActive = context.isAnyVpnActive() && !DnsVpnService.isVpnActive()
+            kotlinx.coroutines.delay(2000)
+        }
     }
 
     LaunchedEffect(banner) {
@@ -178,11 +195,19 @@ fun SitesScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            DnsVpnService.start(context)
+            if (context.isAnyVpnActive() && !DnsVpnService.isVpnActive()) {
+                showOtherVpnDialog = true
+            } else {
+                DnsVpnService.start(context)
+            }
         }
     }
 
     fun startVpnNow() {
+        if (context.isAnyVpnActive() && !DnsVpnService.isVpnActive()) {
+            showOtherVpnDialog = true
+            return
+        }
         val intent = DnsVpnService.prepareIntent(context)
         if (intent != null) {
             vpnPermissionLauncher.launch(intent)
@@ -198,11 +223,26 @@ fun SitesScreen(
      * antes de ligar em vez de deixar o aparelho sem internet.
      */
     fun requestVpn() {
+        if (otherVpnActive || (context.isAnyVpnActive() && !DnsVpnService.isVpnActive())) {
+            showOtherVpnDialog = true
+            return
+        }
         if (privateDnsStrict) {
             showDnsConflict = true
             return
         }
         startVpnNow()
+    }
+
+    val statusText = when {
+        vpnActive -> "Filtro ligado"
+        otherVpnActive -> "Outra VPN ativa"
+        else -> "Filtro desligado"
+    }
+    val statusColor = when {
+        vpnActive -> MaterialTheme.colorScheme.primary
+        otherVpnActive -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.secondary
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -218,7 +258,7 @@ fun SitesScreen(
                     subtitle = if (selectionMode) {
                         "Toque nos sites para marcar"
                     } else {
-                        "Bloqueio por DNS local, sem sair do aparelho"
+                        "Bloqueio nos navegadores e por DNS local"
                     },
                     trailing = {
                         if (selectionMode) {
@@ -230,9 +270,8 @@ fun SitesScreen(
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 StatusPill(
-                                    text = if (vpnActive) "VPN ativa" else "VPN parada",
-                                    color = if (vpnActive) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.secondary
+                                    text = statusText,
+                                    color = statusColor
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 CircleAction(
@@ -251,15 +290,63 @@ fun SitesScreen(
                         .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (!vpnActive) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TonalIcon(
+                                icon = Icons.Filled.Security,
+                                tint = when {
+                                    vpnActive -> MaterialTheme.colorScheme.primary
+                                    otherVpnActive -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                size = 42.dp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Filtro de sites por DNS",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = when {
+                                        vpnActive -> "Ligado. Bloqueia seus sites por DNS neste aparelho."
+                                        otherVpnActive -> "Outra VPN está ativa. O bloqueio por acessibilidade funciona sem o filtro."
+                                        else -> "Desligado. O bloqueio por acessibilidade continua funcionando."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = vpnActive,
+                                onCheckedChange = { enabled ->
+                                    if (enabled) {
+                                        requestVpn()
+                                    } else {
+                                        DnsVpnService.disable(context)
+                                        banner = "Filtro de sites desligado"
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (!vpnActive && vpnError != null) {
                         NoticeCard(
                             icon = Icons.Filled.Security,
-                            title = if (vpnError != null) "Não foi possível ativar" else "VPN inativa",
-                            message = vpnError
-                                ?: "O bloqueio de sites precisa da VPN local ligada.",
-                            tint = if (vpnError != null) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.secondary,
-                            actionText = if (vpnError != null) "Tentar de novo" else "Ativar",
+                            title = "Não foi possível ativar o filtro",
+                            message = vpnError ?: "",
+                            tint = MaterialTheme.colorScheme.error,
+                            actionText = "Tentar de novo",
                             onAction = { requestVpn() }
                         )
                     }
@@ -268,19 +355,19 @@ fun SitesScreen(
                         NoticeCard(
                             icon = Icons.Filled.Dns,
                             title = "Conflito com o DNS privado",
-                            message = "Seu DNS privado e a VPN local disputam a resolução e o aparelho pode ficar sem internet. Mude o DNS privado para Automático ou desligue a VPN.",
+                            message = "Seu DNS privado e o filtro de sites disputam a resolução e o aparelho pode ficar sem internet. Mude o DNS privado para Automático ou desligue o filtro de sites.",
                             tint = MaterialTheme.colorScheme.tertiary,
-                            actionText = "Desligar VPN",
+                            actionText = "Desligar filtro",
                             onAction = {
                                 DnsVpnService.disable(context)
-                                banner = "VPN desligada"
+                                banner = "Filtro de sites desligado"
                             }
                         )
                     } else if (privateDnsStrict) {
                         NoticeCard(
                             icon = Icons.Filled.Dns,
                             title = "DNS privado ativo",
-                            message = "Ele já filtra os sites por conta própria. O filtro do app é opcional e pode conflitar.",
+                            message = "Ele já filtra os sites por conta própria. O filtro por DNS do app é opcional e pode conflitar; o bloqueio por acessibilidade funciona normalmente.",
                             tint = MaterialTheme.colorScheme.tertiary,
                             actionText = "Ver",
                             onAction = { context.openPrivateDnsSettings() }
@@ -526,9 +613,9 @@ fun SitesScreen(
                 Text(
                     "O Android usa primeiro o DNS privado do aparelho. Com os dois ligados, " +
                         "a internet pode parar de funcionar (\"não foi possível acessar o servidor DNS privado\").\n\n" +
-                        "Para usar o filtro do app, deixe o DNS privado em Automático. " +
-                        "Para manter o seu DNS, deixe a VPN do app desligada — os limites e as " +
-                        "estatísticas continuam funcionando."
+                        "Para usar o filtro de sites por DNS do app, deixe o DNS privado em Automático. " +
+                        "Para manter o seu DNS, deixe o filtro por DNS desligado — o bloqueio por " +
+                        "acessibilidade, os limites e as estatísticas continuam funcionando."
                 )
             },
             confirmButton = {
@@ -548,6 +635,49 @@ fun SitesScreen(
                     },
                     shape = CircleShape
                 ) { Text("Ajustar DNS") }
+            }
+        )
+    }
+
+    if (showOtherVpnDialog) {
+        AlertDialog(
+            onDismissRequest = { showOtherVpnDialog = false },
+            shape = MaterialTheme.shapes.extraLarge,
+            icon = {
+                TonalIcon(
+                    icon = Icons.Filled.Security,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    size = 44.dp
+                )
+            },
+            title = {
+                Text(
+                    "Outra VPN ativa",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    "O Android permite apenas uma VPN por vez e outro app (como o SocksLite) " +
+                        "está usando a VPN agora.\n\nO bloqueio de sites por acessibilidade continua " +
+                        "funcionando sem ligar a VPN do app, inclusive com o SocksLite ativo. " +
+                        "O filtro por DNS só pode ser ligado quando nenhuma outra VPN estiver ativa."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showOtherVpnDialog = false },
+                    shape = CircleShape
+                ) { Text("Entendi") }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        showOtherVpnDialog = false
+                        context.openVpnSettings()
+                    },
+                    shape = CircleShape
+                ) { Text("Ajustes de VPN") }
             }
         )
     }

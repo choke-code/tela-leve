@@ -195,6 +195,134 @@ class UsageStatsWrapper @Inject constructor(
     }
     
     /**
+     * Importa o historico diario de uso direto do UsageStats do sistema.
+     *
+     * [dayStarts] deve vir em ordem cronologica (mais antigo primeiro), com o
+     * inicio de cada dia local. O ultimo dia vai ate [lastDayEnd] (normalmente
+     * "agora"). Cada dia tenta primeiro o replay de eventos (mais fiel) e cai
+     * para os agregados do sistema quando os eventos nao estao mais retidos.
+     */
+    suspend fun getHistoricalUsage(
+        dayStarts: List<Long>,
+        lastDayEnd: Long
+    ): List<UsageHistory> = withContext(Dispatchers.IO) {
+        if (dayStarts.isEmpty()) return@withContext emptyList()
+        val result = mutableListOf<UsageHistory>()
+        dayStarts.forEachIndexed { index, dayStart ->
+            val dayEnd = dayStarts.getOrNull(index + 1) ?: lastDayEnd
+            if (dayEnd <= dayStart) return@forEachIndexed
+            result += usageForDayInternal(dayStart, dayEnd)
+        }
+        result
+    }
+
+    /** Uso agregado por app para um unico dia (00:00 de [dayStart] ate [dayEnd]). */
+    suspend fun getUsageForDay(dayStart: Long, dayEnd: Long): List<UsageHistory> =
+        withContext(Dispatchers.IO) {
+            if (dayEnd <= dayStart) emptyList() else usageForDayInternal(dayStart, dayEnd)
+        }
+
+    private fun usageForDayInternal(dayStart: Long, dayEnd: Long): List<UsageHistory> {
+        val fromEvents = replayEventsForDay(dayStart, dayEnd)
+        if (fromEvents.isNotEmpty()) return fromEvents
+        return bucketedUsageForDay(dayStart, dayEnd)
+    }
+
+    private fun replayEventsForDay(dayStart: Long, dayEnd: Long): List<UsageHistory> {
+        // Volta algumas horas alem da meia-noite para capturar sessoes que
+        // comecaram no dia anterior e continuaram depois das 00:00.
+        val queryStart = maxOf(dayStart - SESSION_LOOKBACK_MS, 0L)
+        val events = runCatching { usageStatsManager.queryEvents(queryStart, dayEnd) }.getOrNull()
+            ?: return emptyList()
+
+        val totals = mutableMapOf<String, Long>()
+        val launches = mutableMapOf<String, Int>()
+        val lastEvents = mutableMapOf<String, Long>()
+        var currentPkg: String? = null
+        var currentStart = dayStart
+        var sawSessionEvent = false
+
+        val event = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            when (event.eventType) {
+                UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                    val pkg = event.packageName ?: continue
+                    sawSessionEvent = true
+                    val previous = currentPkg
+                    if (previous != null) {
+                        addClippedDuration(totals, previous, currentStart, event.timeStamp, dayStart, dayEnd)
+                    }
+                    currentPkg = pkg
+                    currentStart = event.timeStamp
+                    if (event.timeStamp in dayStart until dayEnd) {
+                        launches[pkg] = (launches[pkg] ?: 0) + 1
+                        lastEvents[pkg] = maxOf(lastEvents[pkg] ?: 0L, event.timeStamp)
+                    }
+                }
+
+                UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                    val pkg = event.packageName ?: continue
+                    if (pkg == currentPkg) {
+                        sawSessionEvent = true
+                        addClippedDuration(totals, pkg, currentStart, event.timeStamp, dayStart, dayEnd)
+                        currentPkg = null
+                    }
+                }
+            }
+        }
+
+        if (!sawSessionEvent) return emptyList()
+        currentPkg?.let { pkg ->
+            addClippedDuration(totals, pkg, currentStart, dayEnd, dayStart, dayEnd)
+        }
+
+        return totals.mapNotNull { (pkg, total) ->
+            if (total <= 0) return@mapNotNull null
+            UsageHistory(
+                packageName = pkg,
+                date = dayStart,
+                totalForegroundMillis = total,
+                launchCount = launches[pkg] ?: 0,
+                lastEventTimestamp = lastEvents[pkg] ?: 0L
+            )
+        }
+    }
+
+    private fun addClippedDuration(
+        totals: MutableMap<String, Long>,
+        packageName: String,
+        start: Long,
+        end: Long,
+        dayStart: Long,
+        dayEnd: Long
+    ) {
+        val from = maxOf(start, dayStart)
+        val to = minOf(end, dayEnd)
+        if (to > from) {
+            totals[packageName] = (totals[packageName] ?: 0L) + (to - from)
+        }
+    }
+
+    private fun bucketedUsageForDay(dayStart: Long, dayEnd: Long): List<UsageHistory> {
+        val stats = runCatching {
+            usageStatsManager.queryAndAggregateUsageStats(dayStart, dayEnd)
+        }.getOrNull() ?: return emptyList()
+        return stats.values.mapNotNull { stat ->
+            val pkg = stat.packageName ?: return@mapNotNull null
+            val total = stat.totalTimeInForeground
+            if (total <= 0) return@mapNotNull null
+            UsageHistory(
+                packageName = pkg,
+                date = dayStart,
+                totalForegroundMillis = total,
+                launchCount = 0,
+                lastEventTimestamp = stat.lastTimeUsed
+            )
+        }
+    }
+
+    /**
      * Check if usage stats permission is granted
      */
     fun hasPermission(): Boolean {
@@ -207,6 +335,10 @@ class UsageStatsWrapper @Inject constructor(
         return mode == android.app.AppOpsManager.MODE_ALLOWED
     }
     
+    companion object {
+        private const val SESSION_LOOKBACK_MS = 6 * 60 * 60 * 1000L
+    }
+
     // Helper classes
     private data class Session(
         val startTime: Long,

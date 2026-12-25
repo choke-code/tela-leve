@@ -196,7 +196,7 @@ fun SettingsScreen(
                     GroupDivider()
                     PermissionRow(
                         title = "Servico de acessibilidade",
-                        subtitle = "Mantem o monitoramento ativo sem notificacao",
+                        subtitle = "Mantem o monitoramento ativo e bloqueia sites nos navegadores",
                         icon = Icons.Filled.AccessibilityNew,
                         granted = accessibilityGranted,
                         onClick = { viewModel.openAccessibilitySettings() }

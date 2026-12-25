@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Servico de acessibilidade usado apenas como ancora de ciclo de vida do
-  monitoramento (sem leitura de conteudo de tela). Permite manter o app ativo
-  sem foreground service, sem notificacao permanente e sem aparecer em
-  "Aplicativos ativos" do One UI.
+  Servico de acessibilidade usado como ancora de ciclo de vida do
+  monitoramento e para bloquear sites da lista nos navegadores.
+  A leitura de conteudo e restrita ao endereco exibido na barra de URL de
+  navegadores conhecidos; nao le o que o usuario digita nem paginas.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
-    android:canRetrieveWindowContent="false"
+    android:accessibilityFlags="flagDefault|flagReportViewIds"
+    android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_description"
-    android:notificationTimeout="1000" />
+    android:notificationTimeout="300" />

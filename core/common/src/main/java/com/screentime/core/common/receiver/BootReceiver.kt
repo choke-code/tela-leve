@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.screentime.core.common.Constants
+import com.screentime.core.common.isAnyVpnActive
 import com.screentime.core.common.isPrivateDnsStrict
 
 class BootReceiver : BroadcastReceiver() {
@@ -28,7 +29,7 @@ class BootReceiver : BroadcastReceiver() {
             // Com DNS privado fixo a VPN local derruba a resolucao do sistema
             // ("nao foi possivel acessar o servidor DNS privado"). Melhor nao
             // religar sozinho e deixar o usuario escolher na tela Sites.
-            if (vpnEnabled && autoStartVpn && !context.isPrivateDnsStrict()) {
+            if (vpnEnabled && autoStartVpn && !context.isPrivateDnsStrict() && !context.isAnyVpnActive()) {
                 runCatching {
                     context.startService(
                         Intent().setClassName(

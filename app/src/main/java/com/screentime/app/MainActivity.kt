@@ -58,6 +58,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.screentime.core.common.Constants
 import com.screentime.core.common.formatDateTime
+import com.screentime.core.common.isAnyVpnActive
 import com.screentime.core.common.isPrivateDnsStrict
 import com.screentime.core.data.SettingsRepository
 import com.screentime.core.ui.theme.ScreenTimeTheme
@@ -162,6 +163,8 @@ class MainActivity : ComponentActivity() {
         // DNS privado fixo + VPN local deixam o aparelho sem internet.
         // Nesse caso nao religamos sozinhos: o usuario decide (e pode desligar).
         if (isPrivateDnsStrict()) return
+        // Outra VPN ativa (ex.: SocksLite) ou a nossa ja rodando: nao mexemos.
+        if (isAnyVpnActive()) return
         // Permissao de VPN concedida? (prepare() == null significa sim)
         if (android.net.VpnService.prepare(this) != null) return
         runCatching {

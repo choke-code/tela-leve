@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,7 +58,19 @@ import kotlinx.coroutines.delay
 
 class LockOverlayActivity : ComponentActivity() {
 
-    private var packageName: String? = null
+    companion object {
+        /** Permite ao monitor evitar reabrir o overlay enquanto ele ja esta na tela. */
+        @Volatile
+        var isOverlayVisible: Boolean = false
+            private set
+
+        @Volatile
+        var visibleSite: String? = null
+            private set
+    }
+
+    private var lockedPackage by mutableStateOf<String?>(null)
+    private var blockedSite by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,8 +81,8 @@ class LockOverlayActivity : ComponentActivity() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         )
 
-        packageName = intent.getStringExtra("package_name")
-        if (packageName == null) {
+        readIntent(intent)
+        if (lockedPackage == null && blockedSite == null) {
             finish()
             return
         }
@@ -82,13 +95,51 @@ class LockOverlayActivity : ComponentActivity() {
 
         setContent {
             ScreenTimeTheme {
-                val pkg = packageName!!
-                LockOverlayContent(
-                    packageName = pkg,
-                    onGoHome = { goHome() }
-                )
+                val site = blockedSite
+                val pkg = lockedPackage
+                if (site != null) {
+                    LockOverlayContent(
+                        packageName = null,
+                        blockedSite = site,
+                        onGoHome = { goHome() }
+                    )
+                } else if (pkg != null) {
+                    LockOverlayContent(
+                        packageName = pkg,
+                        blockedSite = null,
+                        onGoHome = { goHome() }
+                    )
+                }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readIntent(intent)
+    }
+
+    private fun readIntent(intent: android.content.Intent?) {
+        val site = intent?.getStringExtra("blocked_site")
+        val pkg = intent?.getStringExtra("package_name")
+        if (site != null) {
+            blockedSite = site
+            lockedPackage = null
+            isOverlayVisible = true
+            visibleSite = site
+        } else if (pkg != null) {
+            lockedPackage = pkg
+            blockedSite = null
+            isOverlayVisible = true
+            visibleSite = null
+        }
+    }
+
+    override fun onDestroy() {
+        isOverlayVisible = false
+        visibleSite = null
+        super.onDestroy()
     }
 
     private fun goHome() {
@@ -112,23 +163,27 @@ private val Halo = Color(0xFF9CC6F2)
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LockOverlayContent(
-    packageName: String,
+    packageName: String?,
+    blockedSite: String?,
     onGoHome: () -> Unit
 ) {
     val context = LocalContext.current
     var showButton by remember { mutableStateOf(false) }
+    val isSiteBlock = blockedSite != null
 
     val label = remember(packageName) {
+        val pkg = packageName ?: return@remember ""
         runCatching {
             val pm = context.packageManager
-            val info = pm.getApplicationInfo(packageName, 0)
+            val info = pm.getApplicationInfo(pkg, 0)
             pm.getApplicationLabel(info).toString()
-        }.getOrDefault(packageName)
+        }.getOrDefault(pkg)
     }
     val iconBmp = remember(packageName) {
+        val pkg = packageName ?: return@remember null
         runCatching {
             val pm = context.packageManager
-            val info = pm.getApplicationInfo(packageName, 0)
+            val info = pm.getApplicationInfo(pkg, 0)
             val d = pm.getApplicationIcon(info.packageName)
             val w = d.intrinsicWidth.takeIf { it > 0 } ?: 144
             val h = d.intrinsicHeight.takeIf { it > 0 } ?: 144
@@ -198,7 +253,7 @@ fun LockOverlayContent(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Filled.Apps,
+                            imageVector = if (isSiteBlock) Icons.Filled.Language else Icons.Filled.Apps,
                             contentDescription = null,
                             tint = Halo,
                             modifier = Modifier.size(44.dp)
@@ -224,14 +279,18 @@ fun LockOverlayContent(
             Spacer(modifier = Modifier.height(32.dp))
 
             Text(
-                text = "Tempo esgotado",
+                text = if (isSiteBlock) "Site bloqueado" else "Tempo esgotado",
                 style = MaterialTheme.typography.headlineLargeEmphasized,
                 color = SoftWhite,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Voce usou todo o tempo de $label hoje.",
+                text = if (isSiteBlock) {
+                    "$blockedSite esta na sua lista de sites bloqueados."
+                } else {
+                    "Voce usou todo o tempo de $label hoje."
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 color = SoftWhite.copy(alpha = 0.66f),
                 textAlign = TextAlign.Center,
@@ -239,7 +298,11 @@ fun LockOverlayContent(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Amanha o contador recomeca. Descanse um pouco.",
+                text = if (isSiteBlock) {
+                    "Para liberar, desative o site na aba Sites do Tela Leve."
+                } else {
+                    "Amanha o contador recomeca. Descanse um pouco."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = SoftWhite.copy(alpha = 0.42f),
                 textAlign = TextAlign.Center

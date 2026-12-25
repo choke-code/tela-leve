@@ -81,7 +81,8 @@ class AppsRepositoryImpl @Inject constructor(
     override fun getUsageHistoryForApp(packageName: String, startDate: Long, endDate: Long): Flow<List<UsageHistory>> = 
         appDao.getUsageHistoryForApp(packageName, startDate, endDate)
     
-    override fun getTodayUsage(): Flow<List<UsageHistory>> = appDao.getTodayUsage()
+    override fun getTodayUsage(): Flow<List<UsageHistory>> =
+        appDao.getUsageHistoryForDate(getTodayStartMillis())
     
     override fun getWeekUsage(): Flow<List<UsageHistory>> =
         appDao.getWeekUsage(getWeekStartMillis(), getTodayStartMillis() + 24L * 60L * 60L * 1000L)
@@ -90,7 +91,8 @@ class AppsRepositoryImpl @Inject constructor(
         appDao.getMonthUsage(getMonthStartMillis(), getTodayStartMillis() + 24L * 60L * 60L * 1000L)
     
     // Stats
-    override fun getTotalScreenTimeToday(): Flow<Long> = appDao.getTotalScreenTimeToday()
+    override fun getTotalScreenTimeToday(): Flow<Long> =
+        appDao.getTotalScreenTimeForDate(getTodayStartMillis())
     
     override fun getTotalScreenTimeForDate(date: Long): Flow<Long> = appDao.getTotalScreenTimeForDate(date)
     

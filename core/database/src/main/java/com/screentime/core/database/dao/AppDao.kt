@@ -83,9 +83,15 @@ interface AppDao {
     
     @Query("SELECT * FROM usage_history WHERE packageName = :packageName AND date = :date")
     fun getUsageHistory(packageName: String, date: Long): Flow<UsageHistory?>
+
+    @Query("SELECT * FROM usage_history WHERE packageName = :packageName AND date = :date LIMIT 1")
+    suspend fun getUsageHistoryOnce(packageName: String, date: Long): UsageHistory?
     
     @Query("SELECT * FROM usage_history WHERE date = :date ORDER BY totalForegroundMillis DESC")
     fun getUsageHistoryForDate(date: Long): Flow<List<UsageHistory>>
+
+    @Query("SELECT * FROM usage_history WHERE date = :date ORDER BY totalForegroundMillis DESC")
+    suspend fun getUsageHistoryForDateOnce(date: Long): List<UsageHistory>
     
     @Query("SELECT * FROM usage_history WHERE packageName = :packageName AND date BETWEEN :startDate AND :endDate ORDER BY date DESC")
     fun getUsageHistoryForApp(packageName: String, startDate: Long, endDate: Long): Flow<List<UsageHistory>>

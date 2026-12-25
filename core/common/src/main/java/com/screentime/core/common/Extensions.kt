@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Process
@@ -147,6 +149,17 @@ fun Context.privateDnsMode(): String? = runCatching {
  * nomes por conta propria, por fora da VPN local usada pelo filtro de sites.
  */
 fun Context.isPrivateDnsStrict(): Boolean = privateDnsMode() == "hostname"
+
+/**
+ * Existe QUALQUER VPN ativa no aparelho (a do Tela Leve ou outra, como o
+ * SocksLite). O Android so permite uma por vez, entao usamos isso para nao
+ * derrubar a VPN do usuario e para mostrar o estado certo na tela.
+ */
+fun Context.isAnyVpnActive(): Boolean = runCatching {
+    val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+}.getOrDefault(false)
 
 fun Context.openPrivateDnsSettings() {
     val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

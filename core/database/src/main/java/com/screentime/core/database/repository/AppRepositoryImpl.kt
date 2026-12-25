@@ -2,6 +2,7 @@ package com.screentime.core.database.repository
 
 import com.screentime.core.common.getMonthStartMillis
 import com.screentime.core.common.getTodayEndMillis
+import com.screentime.core.common.getTodayStartMillis
 import com.screentime.core.common.getWeekStartMillis
 import com.screentime.core.database.AppDatabase
 import com.screentime.core.database.dao.AppDao
@@ -73,7 +74,8 @@ class AppRepositoryImpl @Inject constructor(
     
     override fun getUsageHistoryForApp(packageName: String, startDate: Long, endDate: Long): Flow<List<UsageHistory>> = appDao.getUsageHistoryForApp(packageName, startDate, endDate)
     
-    override fun getTodayUsage(): Flow<List<UsageHistory>> = appDao.getTodayUsage()
+    override fun getTodayUsage(): Flow<List<UsageHistory>> =
+        appDao.getUsageHistoryForDate(getTodayStartMillis())
     
     override fun getWeekUsage(): Flow<List<UsageHistory>> {
         val weekStart = getWeekStartMillis()
@@ -88,7 +90,8 @@ class AppRepositoryImpl @Inject constructor(
     }
     
     // Stats
-    override fun getTotalScreenTimeToday(): Flow<Long> = appDao.getTotalScreenTimeToday()
+    override fun getTotalScreenTimeToday(): Flow<Long> =
+        appDao.getTotalScreenTimeForDate(getTodayStartMillis())
     
     override fun getTotalScreenTimeForDate(date: Long): Flow<Long> = appDao.getTotalScreenTimeForDate(date)
     

@@ -10,7 +10,9 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.screentime.core.common.Constants
+import com.screentime.core.common.isAnyVpnActive
 import com.screentime.core.database.AppDatabase
 import com.screentime.core.domain.model.SiteAccessAttempt
 import com.screentime.feature.sites.data.DnsPacketParser
@@ -59,6 +61,13 @@ class DnsVpnService : VpnService() {
         /** Evita gravar a mesma consulta liberada varias vezes seguidas. */
         private const val LOG_ALLOWED_INTERVAL_MS = 10 * 60 * 1000L
 
+        private const val PREFS_VPN_ENABLED = "vpn_enabled"
+        private const val EXTRA_USER_START = "user_start"
+
+        /** Instancia viva do servico, para derrubar o tunel de verdade ao desligar. */
+        @Volatile
+        private var instance: DnsVpnService? = null
+
         @Volatile
         var isRunning: Boolean = false
             private set
@@ -73,12 +82,25 @@ class DnsVpnService : VpnService() {
             // Sem foreground service: a VPN continua viva pela vinculacao do
             // sistema enquanto o tunel esta estabelecido.
             runCatching {
-                context.startService(Intent(context, DnsVpnService::class.java))
-            }.onFailure { Log.e(TAG, "Falha ao iniciar servico de VPN", it) }
+                context.startService(
+                    Intent(context, DnsVpnService::class.java)
+                        .putExtra(EXTRA_USER_START, true)
+                )
+            }.onFailure {
+                Log.e(TAG, "Falha ao iniciar servico de VPN", it)
+                lastError.value = "Nao foi possivel iniciar o filtro de sites."
+            }
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, DnsVpnService::class.java))
+            // stopService sozinho nao derruba um VpnService ja estabelecido no
+            // Android; fechamos o tunel na instancia viva antes de parar.
+            instance?.shutdownNow()
+            runCatching { context.stopService(Intent(context, DnsVpnService::class.java)) }
+            if (instance == null) {
+                isRunning = false
+                vpnStatus.value = false
+            }
         }
 
         /**
@@ -88,8 +110,11 @@ class DnsVpnService : VpnService() {
          */
         fun disable(context: Context) {
             val prefs = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit().putBoolean("vpn_enabled", false).apply()
+            prefs.edit().putBoolean(PREFS_VPN_ENABLED, false).apply()
             stop(context)
+            isRunning = false
+            vpnStatus.value = false
+            lastError.value = null
         }
 
         fun isVpnActive(): Boolean = isRunning
@@ -121,17 +146,27 @@ class DnsVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "onCreate")
+        instance = this
         createNotificationChannel()
         runCatching {
-            registerReceiver(
+            ContextCompat.registerReceiver(
+                this,
                 refreshReceiver,
-                IntentFilter(Constants.ACTION_REFRESH_DOMAIN_TRIE)
+                IntentFilter(Constants.ACTION_REFRESH_DOMAIN_TRIE),
+                ContextCompat.RECEIVER_NOT_EXPORTED
             )
-        }
+        }.onFailure { Log.w(TAG, "Nao foi possivel observar mudancas de sites", it) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand")
+        val userStart = intent?.getBooleanExtra(EXTRA_USER_START, false) == true
+        val wantsFilter = userStart || prefs().getBoolean(PREFS_VPN_ENABLED, false)
+        if (!wantsFilter) {
+            Log.d(TAG, "Filtro desligado pelo usuario; nao reiniciando")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startVpn()
         return START_STICKY
     }
@@ -139,19 +174,42 @@ class DnsVpnService : VpnService() {
     override fun onRevoke() {
         Log.i(TAG, "VPN revogada pelo sistema")
         stopVpn()
+        stopSelf()
         super.onRevoke()
     }
 
     override fun onDestroy() {
         Log.d(TAG, "onDestroy")
+        if (instance === this) instance = null
         runCatching { unregisterReceiver(refreshReceiver) }
         stopVpn()
         scope.cancel()
         super.onDestroy()
     }
 
+    /**
+     * Encerra o tunel e o servico imediatamente. Chamado por [disable]/[stop]
+     * para garantir que o Android nao mantenha a VPN estabelecida.
+     */
+    private fun shutdownNow() {
+        stopVpn()
+        stopSelf()
+    }
+
     private fun startVpn() {
         if (isRunning) return
+
+        // O Android so permite uma VPN por vez. Se outra VPN (ex.: SocksLite)
+        // esta ativa, nao derrubamos nem tentamos estabelecer por cima.
+        if (applicationContext.isAnyVpnActive()) {
+            Log.w(TAG, "Outra VPN ativa; filtro de sites por DNS nao iniciado")
+            lastError.value = "Outra VPN esta ativa no aparelho. Desligue-a para usar o filtro de sites por DNS."
+            isRunning = false
+            vpnStatus.value = false
+            prefs().edit().putBoolean(PREFS_VPN_ENABLED, false).apply()
+            stopSelf()
+            return
+        }
 
         try {
             val builder = Builder()
@@ -165,6 +223,9 @@ class DnsVpnService : VpnService() {
             val pfd = builder.establish() ?: run {
                 Log.e(TAG, "Nao foi possivel estabelecer a VPN")
                 lastError.value = "A permissao de VPN nao esta liberada. Ative e autorize de novo."
+                isRunning = false
+                vpnStatus.value = false
+                prefs().edit().putBoolean(PREFS_VPN_ENABLED, false).apply()
                 stopSelf()
                 return
             }
@@ -173,7 +234,7 @@ class DnsVpnService : VpnService() {
             isRunning = true
             lastError.value = null
             vpnStatus.value = true
-            prefs().edit().putBoolean("vpn_enabled", true).apply()
+            prefs().edit().putBoolean(PREFS_VPN_ENABLED, true).apply()
 
             readerJob = scope.launch { readLoop(pfd) }
             scope.launch { rebuildTrie() }
@@ -197,22 +258,18 @@ class DnsVpnService : VpnService() {
             } else {
                 "Nao foi possivel ativar a VPN: ${e.message ?: e.javaClass.simpleName}"
             }
+            prefs().edit().putBoolean(PREFS_VPN_ENABLED, false).apply()
             stopSelf()
         }
     }
 
     private fun stopVpn() {
-        if (!isRunning && tun == null) return
         isRunning = false
         vpnStatus.value = false
-        // A preferencia "vpn_enabled" representa a vontade do usuario, nao o
-        // estado do momento: se o sistema revogar a VPN (outra VPN, reboot,
-        // economia de bateria) o app tenta religar sozinho depois.
         readerJob?.cancel()
         readerJob = null
         runCatching { tun?.close() }
         tun = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     private suspend fun readLoop(pfd: ParcelFileDescriptor) {

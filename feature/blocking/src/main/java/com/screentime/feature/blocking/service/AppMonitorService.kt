@@ -20,10 +20,15 @@ import android.os.Process
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.room.withTransaction
+import com.screentime.core.common.Constants
 import com.screentime.core.common.isMonitorAccessibilityEnabled
 import com.screentime.core.database.AppDatabase
+import com.screentime.core.domain.model.SiteAccessAttempt
+import com.screentime.core.domain.model.SiteSchedule
 import com.screentime.core.domain.model.UsageHistory
 import com.screentime.feature.blocking.ui.LockOverlayActivity
 import kotlinx.coroutines.CancellationException
@@ -39,6 +44,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.net.URI
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 
@@ -74,6 +80,50 @@ class AppMonitorService : AccessibilityService() {
         private const val KEY_FG_PACKAGE = "monitor_fg_package"
         private const val KEY_SESSION_START = "monitor_session_start_ms"
         private const val KEY_CHECKPOINT = "monitor_checkpoint_ms"
+
+        /** Intervalo minimo entre leituras da arvore de acessibilidade de um navegador. */
+        private const val BROWSER_CHECK_INTERVAL_MS = 400L
+
+        /** Revalida a lista de sites bloqueados de tempos em tempos, alem do broadcast. */
+        private const val SITE_RULES_MAX_AGE_MS = 5 * 60_000L
+
+        /** Evita disparar o overlay repetido para o mesmo site em sequencia. */
+        private const val BLOCK_DEDUP_MS = 2_000L
+
+        private const val MAX_ACCESSIBILITY_NODES = 500
+
+        private val URL_VIEW_ID_HINTS = listOf("url", "location", "address", "omnibox", "domain")
+
+        /** Navegadores conhecidos onde a barra de endereco expoe o dominio acessivelmente. */
+        private val BROWSER_PACKAGES = setOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.chrome.canary",
+            "com.sec.android.app.sbrowser",
+            "com.sec.android.app.sbrowser.beta",
+            "org.mozilla.firefox",
+            "org.mozilla.firefox_beta",
+            "org.mozilla.focus",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+            "com.opera.browser",
+            "com.opera.mini.native",
+            "com.opera.gx",
+            "com.duckduckgo.mobile.android",
+            "mark.via",
+            "mark.via.gp",
+            "org.kiwibrowser.browser",
+            "com.kiwibrowser.browser",
+            "com.vivaldi.browser",
+            "com.ecosia.android",
+            "com.qwant.liberty",
+            "com.yandex.browser",
+            "com.android.browser",
+            "com.mi.globalbrowser",
+            "com.heytap.browser",
+            "com.transsion.phoenix"
+        )
 
         @Volatile
         var isRunning: Boolean = false
@@ -132,6 +182,28 @@ class AppMonitorService : AccessibilityService() {
      */
     private val screenOn = MutableStateFlow(true)
 
+    private data class SiteRule(
+        val baseDomain: String,
+        val blockSubdomains: Boolean,
+        val schedules: List<SiteSchedule>
+    )
+
+    @Volatile
+    private var siteRules: List<SiteRule> = emptyList()
+
+    @Volatile
+    private var siteRulesLoadedAt: Long = 0L
+
+    private var lastBrowserCheckAt: Long = 0L
+    private var lastBlockedDomain: String? = null
+    private var lastBlockedAt: Long = 0L
+
+    private val siteRefreshReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            scope.launch { rebuildSiteRules() }
+        }
+    }
+
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -167,7 +239,20 @@ class AppMonitorService : AccessibilityService() {
         createNotificationChannels()
         restoreState()
         registerScreenReceiver()
+        registerSiteRefreshReceiver()
+        scope.launch { rebuildSiteRules() }
         runCatching { prefs.registerOnSharedPreferenceChangeListener(prefsListener) }
+    }
+
+    private fun registerSiteRefreshReceiver() {
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                siteRefreshReceiver,
+                IntentFilter(Constants.ACTION_REFRESH_DOMAIN_TRIE),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }.onFailure { Log.w(TAG, "Nao foi possivel observar mudancas de sites", it) }
     }
 
     private fun registerScreenReceiver() {
@@ -190,14 +275,188 @@ class AppMonitorService : AccessibilityService() {
         super.onServiceConnected()
         connected = true
         Log.i(TAG, "Servico de acessibilidade conectado")
+        scope.launch { rebuildSiteRules() }
         if (prefs.getBoolean(MONITORING_ENABLED_KEY, true)) {
             startMonitoring()
         }
     }
 
+    /**
+     * O rastreamento de tempo continua sendo feito por UsageStats (polling).
+     * Aqui usamos o conteudo acessivel apenas para ler a barra de endereco de
+     * navegadores conhecidos e bloquear dominios da lista do usuario.
+     */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // O rastreamento usa UsageStats (polling); o servico de acessibilidade
-        // existe apenas para manter o processo vivo sem foreground service.
+        if (event == null) return
+        val type = event.eventType
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg !in BROWSER_PACKAGES) return
+
+        val now = System.currentTimeMillis()
+        if (now - siteRulesLoadedAt > SITE_RULES_MAX_AGE_MS) {
+            scope.launch { rebuildSiteRules() }
+        }
+        if (siteRules.isEmpty()) return
+        if (now - lastBrowserCheckAt < BROWSER_CHECK_INTERVAL_MS) return
+        lastBrowserCheckAt = now
+
+        try {
+            val host = extractBrowserHost(event) ?: return
+            val rule = findBlockedSite(host, now) ?: return
+            blockSite(rule, host, pkg, now)
+        } catch (e: Exception) {
+            // Uma arvore de acessibilidade instavel nao pode derrubar o servico.
+            Log.w(TAG, "Falha ao verificar site no navegador", e)
+        }
+    }
+
+    private fun extractBrowserHost(event: AccessibilityEvent): String? {
+        val pkg = event.packageName?.toString()
+        val root = rootInActiveWindow
+        if (root != null && (pkg == null || root.packageName?.toString() == pkg)) {
+            findHostInTree(root)?.let { return it }
+        }
+        event.source?.let { source ->
+            findHostInTree(source)?.let { return it }
+        }
+        for (i in 0 until event.text.size) {
+            val text = event.text[i]?.toString() ?: continue
+            if (text.trim().startsWith("http://", true) ||
+                text.trim().startsWith("https://", true)
+            ) {
+                hostFromCandidate(text)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findHostInTree(root: AccessibilityNodeInfo): String? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        var fallback: String? = null
+
+        while (queue.isNotEmpty() && visited < MAX_ACCESSIBILITY_NODES) {
+            val node = queue.removeFirst()
+            visited++
+            val id = node.viewIdResourceName?.lowercase().orEmpty()
+            val idLooksLikeUrl = URL_VIEW_ID_HINTS.any { id.contains(it) }
+
+            val texts = ArrayList<String>(2)
+            node.text?.toString()?.let { texts.add(it) }
+            node.contentDescription?.toString()?.let { texts.add(it) }
+
+            if (idLooksLikeUrl) {
+                for (text in texts) {
+                    hostFromCandidate(text)?.let { return it }
+                }
+            }
+            if (fallback == null) {
+                for (text in texts) {
+                    val trimmed = text.trim()
+                    if (trimmed.startsWith("http://", true) ||
+                        trimmed.startsWith("https://", true)
+                    ) {
+                        hostFromCandidate(trimmed)?.let { fallback = it }
+                    }
+                }
+            }
+
+            val childCount = node.childCount.coerceAtMost(60)
+            for (i in 0 until childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return fallback
+    }
+
+    /** Converte o texto da barra de endereco em um host normalizado. */
+    private fun hostFromCandidate(raw: String?): String? {
+        val text = raw?.trim()?.lowercase().orEmpty()
+        if (text.isEmpty() || text.length > 2048 || text.any { it.isWhitespace() }) return null
+        val normalized = when {
+            text.startsWith("http://") || text.startsWith("https://") -> text
+            text.contains("://") -> return null
+            else -> "https://$text"
+        }
+        val host = runCatching { URI(normalized).host }.getOrNull()
+            ?.lowercase()?.trimEnd('.') ?: return null
+        if (host.isEmpty() || !host.contains('.')) return null
+        return host
+    }
+
+    private fun findBlockedSite(host: String, now: Long): SiteRule? {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = now
+        val day = cal.get(Calendar.DAY_OF_WEEK)
+        val minutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return siteRules.firstOrNull { rule ->
+            val domainMatches = host == rule.baseDomain ||
+                (rule.blockSubdomains && host.endsWith(".${rule.baseDomain}"))
+            if (!domainMatches) return@firstOrNull false
+            val schedules = rule.schedules
+            schedules.isEmpty() || schedules.any { it.dayOfWeek == day && it.isActiveAt(minutes) }
+        }
+    }
+
+    private fun blockSite(rule: SiteRule, host: String, pkg: String, now: Long) {
+        if (rule.baseDomain == lastBlockedDomain && now - lastBlockedAt < BLOCK_DEDUP_MS) return
+        if (LockOverlayActivity.isOverlayVisible &&
+            LockOverlayActivity.visibleSite == rule.baseDomain
+        ) return
+
+        lastBlockedDomain = rule.baseDomain
+        lastBlockedAt = now
+        Log.i(TAG, "Site bloqueado: ${rule.baseDomain} (host=$host, app=$pkg)")
+
+        scope.launch {
+            try {
+                database?.siteDao()?.logAccessAttempt(
+                    SiteAccessAttempt(
+                        domain = rule.baseDomain,
+                        packageName = pkg,
+                        timestamp = now,
+                        wasBlocked = true
+                    )
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Erro ao registrar bloqueio de site", e)
+            }
+        }
+
+        val intent = Intent(this, LockOverlayActivity::class.java).apply {
+            putExtra("blocked_site", rule.baseDomain)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Falha ao abrir overlay de site", e)
+        }
+    }
+
+    private suspend fun rebuildSiteRules() {
+        try {
+            val db = database ?: return
+            val sites = db.siteDao().getEnabledSites().first()
+            val schedulesByDomain = db.siteDao().getAllSchedules().first().groupBy { it.domain }
+            siteRules = sites.map { site ->
+                SiteRule(
+                    baseDomain = site.domain.removePrefix("*.").lowercase(),
+                    blockSubdomains = site.blockSubdomains || site.isWildcard,
+                    schedules = schedulesByDomain[site.domain].orEmpty()
+                )
+            }
+            siteRulesLoadedAt = System.currentTimeMillis()
+            Log.d(TAG, "Regras de sites atualizadas: ${siteRules.size}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Erro ao carregar regras de sites", e)
+        }
     }
 
     override fun onInterrupt() {
@@ -249,6 +508,7 @@ class AppMonitorService : AccessibilityService() {
         connected = false
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefsListener) }
         runCatching { unregisterReceiver(screenReceiver) }
+        runCatching { unregisterReceiver(siteRefreshReceiver) }
         persistState()
         stopMonitoring()
         scope.cancel()
@@ -289,6 +549,12 @@ class AppMonitorService : AccessibilityService() {
         } else {
             now0 - REQUERY_OVERLAP_MS
         }
+        // O que foi importado do UsageStats ja esta no banco; nao recontamos
+        // eventos anteriores ao momento da importacao.
+        val importedUntil = prefs.getLong(Constants.KEY_HISTORY_IMPORT_TODAY, 0L)
+        if (importedUntil in 1 until now0) {
+            lastQueryTime = maxOf(lastQueryTime, importedUntil)
+        }
 
         while (scope.isActive && isRunning) {
             if (!screenOn.value) {
@@ -303,6 +569,7 @@ class AppMonitorService : AccessibilityService() {
                 if (events != null) processUsageEvents(events, now)
                 checkpointSession(now)
                 sampleSelfUsage(now)
+                if (now - siteRulesLoadedAt > SITE_RULES_MAX_AGE_MS) rebuildSiteRules()
                 persistState()
                 delay(POLL_INTERVAL_MS)
             } catch (e: CancellationException) {
@@ -397,15 +664,19 @@ class AppMonitorService : AccessibilityService() {
         val db = database ?: return
         try {
             val todayStart = com.screentime.core.common.getTodayStartMillis()
-            val existing = db.appDao().getUsageHistory(packageName, todayStart).firstOrNull()
-            val updated = UsageHistory(
-                packageName = packageName,
-                date = todayStart,
-                totalForegroundMillis = (existing?.totalForegroundMillis ?: 0L) + duration,
-                launchCount = (existing?.launchCount ?: 0) + if (countLaunch) 1 else 0,
-                lastEventTimestamp = endTime
-            )
-            db.appDao().upsertUsageHistory(updated)
+            db.withTransaction {
+                val existing = db.appDao().getUsageHistoryOnce(packageName, todayStart)
+                val updated = UsageHistory(
+                    packageName = packageName,
+                    date = todayStart,
+                    totalForegroundMillis = (existing?.totalForegroundMillis ?: 0L) + duration,
+                    launchCount = (existing?.launchCount ?: 0) + if (countLaunch) 1 else 0,
+                    lastEventTimestamp = endTime
+                )
+                db.appDao().upsertUsageHistory(updated)
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Erro ao gravar uso de $packageName", e)
         }

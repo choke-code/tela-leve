@@ -10,6 +10,11 @@ object Constants {
     const val KEY_VPN_ENABLED = "vpn_enabled"
     const val KEY_AUTO_START_VPN = "auto_start_vpn"
     const val KEY_GRACE_PERIOD_MINUTES = "grace_period_minutes"
+    const val KEY_HISTORY_IMPORT_DAY = "history_import_day"
+    const val KEY_HISTORY_IMPORT_TODAY = "history_import_today_ms"
+
+    /** Quantos dias de historico do sistema sao importados para o banco local. */
+    const val HISTORY_IMPORT_DAYS = 30
     
     // Theme
     enum class ThemeMode(val value: Int) {

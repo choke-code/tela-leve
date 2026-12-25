@@ -110,7 +110,7 @@ fun OnboardingScreen(
             PermissionSpec(
                 icon = Icons.Filled.AccessibilityNew,
                 title = "Acessibilidade do Tela Leve",
-                description = "Mantem o monitoramento ativo sem notificacao permanente. Nao le o conteudo da tela.",
+                description = "Mantem o monitoramento ativo sem notificacao permanente e identifica sites bloqueados nos navegadores lendo apenas o endereco da barra.",
                 granted = accessibilityGranted,
                 critical = true
             ) {
