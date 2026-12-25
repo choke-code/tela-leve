@@ -78,6 +78,10 @@ fun HomeScreen(
     val isLoading by homeViewModel.isLoading.collectAsStateWithLifecycle()
     val error by homeViewModel.error.collectAsStateWithLifecycle()
 
+    val goalsViewModel: GoalsViewModel = hiltViewModel()
+    val goalUis by goalsViewModel.goalUis.collectAsStateWithLifecycle()
+    val activeGoal = goalUis.firstOrNull { it.isActive }
+
     LaunchedEffect(allPermissionsGranted, monitoringEnabled, isFirstRun) {
         if (allPermissionsGranted && monitoringEnabled && !isFirstRun) {
             homeViewModel.refresh()
@@ -135,6 +139,17 @@ fun HomeScreen(
                         budgetProgress = budgetProgress,
                         hasBudget = totalLimit > 0
                     )
+                }
+
+                item {
+                    if (activeGoal != null) {
+                        ActiveGoalSummaryCard(
+                            goalUi = activeGoal,
+                            onClick = { navController.navigate("goals") }
+                        )
+                    } else {
+                        GoalsEntryCard(onClick = { navController.navigate("goals") })
+                    }
                 }
 
                 if (!allPermissionsGranted) {

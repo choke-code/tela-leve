@@ -25,8 +25,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
 import com.screentime.core.common.Constants
+import com.screentime.core.common.getTodayEndMillis
+import com.screentime.core.common.getTodayStartMillis
+import com.screentime.core.common.getWeekStartMillis
 import com.screentime.core.common.isMonitorAccessibilityEnabled
 import com.screentime.core.database.AppDatabase
+import com.screentime.core.domain.model.Goal
 import com.screentime.core.domain.model.SiteAccessAttempt
 import com.screentime.core.domain.model.SiteSchedule
 import com.screentime.core.domain.model.UsageHistory
@@ -682,39 +686,25 @@ class AppMonitorService : AccessibilityService() {
         }
     }
 
+    /** Quanto ainda falta para bloquear o app e se quem manda nisso e a meta semanal. */
+    private data class Allowance(
+        val remainingMillis: Long,
+        val goalLimited: Boolean
+    )
+
     private fun checkAndScheduleBlock(packageName: String, now: Long) {
         scope.launch {
             try {
                 val db = database ?: return@launch
-                val limit = db.appDao().getLimit(packageName).firstOrNull()
-                if (limit == null || !limit.isEnabled) {
+                val allowance = computeAllowance(db, packageName, now)
+                if (allowance == null) {
                     cancelBlockTimer(packageName)
                     return@launch
                 }
-
-                val schedules = db.appDao().getSchedulesForApp(packageName).firstOrNull().orEmpty()
-                val dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
-                val todaySchedule = schedules.firstOrNull { it.dayOfWeek == dayOfWeek }
-                val effectiveLimit = todaySchedule?.limitMillis?.takeIf { it > 0 } ?: limit.dailyLimitMillis
-
-                if (effectiveLimit <= 0) {
-                    cancelBlockTimer(packageName)
-                    return@launch
-                }
-
-                val todayStart = com.screentime.core.common.getTodayStartMillis()
-                val usage = db.appDao().getUsageHistory(packageName, todayStart).firstOrNull()
-                val usedMillis = usage?.totalForegroundMillis ?: 0L
-                val inSession = if (packageName == currentForegroundPackage) {
-                    now - foregroundStartTime
-                } else 0L
-                val currentUsed = usedMillis + inSession
-                val remaining = effectiveLimit - currentUsed
-
-                if (remaining <= 0) {
-                    showLockOverlay(packageName)
+                if (allowance.remainingMillis <= 0) {
+                    showLockOverlay(packageName, allowance.goalLimited)
                 } else {
-                    scheduleBlockTimer(packageName, remaining)
+                    scheduleBlockTimer(packageName, allowance.remainingMillis)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Erro ao verificar limite de $packageName", e)
@@ -722,13 +712,83 @@ class AppMonitorService : AccessibilityService() {
         }
     }
 
+    /**
+     * Calcula o menor tempo restante entre o limite diario/programacao do app e
+     * o limite semanal da meta ativa que inclui o app. Retorna null quando o app
+     * nao tem nenhum limite valido.
+     *
+     * O uso gravado no banco ja inclui os checkpoints da sessao atual; o trecho
+     * ainda nao gravado (agora - ultimo checkpoint) e somado em [inFlightMillis].
+     */
+    private suspend fun computeAllowance(db: AppDatabase, packageName: String, now: Long): Allowance? {
+        val dao = db.appDao()
+        var remaining: Long? = null
+        var goalLimited = false
+
+        val limit = dao.getLimit(packageName).firstOrNull()
+        if (limit != null && limit.isEnabled) {
+            val schedules = dao.getSchedulesForApp(packageName).firstOrNull().orEmpty()
+            val dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+            val todaySchedule = schedules.firstOrNull { it.dayOfWeek == dayOfWeek }
+            val effectiveLimit = todaySchedule?.limitMillis?.takeIf { it > 0 } ?: limit.dailyLimitMillis
+            if (effectiveLimit > 0) {
+                val todayStart = getTodayStartMillis()
+                val usage = dao.getUsageHistory(packageName, todayStart).firstOrNull()
+                val used = (usage?.totalForegroundMillis ?: 0L) + inFlightMillis(packageName, now)
+                remaining = effectiveLimit - used
+            }
+        }
+
+        val goal = findActiveGoalForPackage(dao, packageName, now)
+        if (goal != null && goal.weeklyLimitMillis > 0) {
+            val weekStart = getWeekStartMillis()
+            val weekEnd = getTodayEndMillis()
+            val stored = dao.getUsageSumForPackagesOnce(goal.packages, weekStart, weekEnd)
+            val currentPkg = currentForegroundPackage
+            val inFlight = if (currentPkg != null && goal.packages.contains(currentPkg)) {
+                inFlightMillis(currentPkg, now)
+            } else 0L
+            val goalRemaining = goal.weeklyLimitMillis - (stored + inFlight)
+            if (remaining == null || goalRemaining < remaining) {
+                remaining = goalRemaining
+                goalLimited = true
+            }
+        }
+
+        val value = remaining ?: return null
+        return Allowance(value, goalLimited)
+    }
+
+    private suspend fun findActiveGoalForPackage(
+        dao: com.screentime.core.database.dao.AppDao,
+        packageName: String,
+        now: Long
+    ): Goal? = dao.getAllGoalsOnce().firstOrNull {
+        it.isActiveAt(now) && it.packages.contains(packageName)
+    }
+
+    /**
+     * Tempo da sessao atual que ainda nao foi gravado no banco. O checkpoint
+     * grava a cada ~20s e atualiza lastCheckpointTime, entao isso evita contar
+     * o mesmo tempo duas vezes.
+     */
+    private fun inFlightMillis(packageName: String, now: Long): Long {
+        if (packageName != currentForegroundPackage) return 0L
+        if (lastCheckpointTime <= 0L) return 0L
+        return (now - lastCheckpointTime).coerceAtLeast(0L)
+    }
+
     private fun scheduleBlockTimer(packageName: String, remainingMillis: Long) {
         cancelBlockTimer(packageName)
         val job = scope.launch {
             try {
                 delay(remainingMillis + getGracePeriodMillis())
-                if (currentForegroundPackage == packageName && isStillOverLimit(packageName)) {
-                    showLockOverlay(packageName)
+                if (currentForegroundPackage == packageName) {
+                    val db = database ?: return@launch
+                    val allowance = computeAllowance(db, packageName, System.currentTimeMillis())
+                    if (allowance != null && allowance.remainingMillis <= 0) {
+                        showLockOverlay(packageName, allowance.goalLimited)
+                    }
                 }
             } catch (e: CancellationException) {
                 // cancelado
@@ -741,32 +801,11 @@ class AppMonitorService : AccessibilityService() {
         blockTimers.remove(packageName)?.cancel()
     }
 
-    private suspend fun isStillOverLimit(packageName: String): Boolean {
-        val db = database ?: return false
-        val limit = db.appDao().getLimit(packageName).firstOrNull() ?: return false
-        if (!limit.isEnabled) return false
-
-        val schedules = db.appDao().getSchedulesForApp(packageName).firstOrNull().orEmpty()
-        val dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
-        val todaySchedule = schedules.firstOrNull { it.dayOfWeek == dayOfWeek }
-        val effectiveLimit = todaySchedule?.limitMillis?.takeIf { it > 0 } ?: limit.dailyLimitMillis
-        if (effectiveLimit <= 0) return false
-
-        val todayStart = com.screentime.core.common.getTodayStartMillis()
-        val usage = db.appDao().getUsageHistory(packageName, todayStart).firstOrNull()
-        val storedMillis = usage?.totalForegroundMillis ?: 0L
-        // A sessao atual ainda nao foi gravada no banco (so e gravada ao sair do app),
-        // portanto soma o tempo em andamento para saber se o limite foi atingido agora.
-        val inSession = if (packageName == currentForegroundPackage) {
-            System.currentTimeMillis() - foregroundStartTime
-        } else 0L
-        return storedMillis + inSession >= effectiveLimit
-    }
-
-    private fun showLockOverlay(packageName: String) {
-        Log.i(TAG, "Bloqueando $packageName")
+    private fun showLockOverlay(packageName: String, goalLimited: Boolean = false) {
+        Log.i(TAG, "Bloqueando $packageName (meta=$goalLimited)")
         val intent = Intent(this, LockOverlayActivity::class.java).apply {
             putExtra("package_name", packageName)
+            if (goalLimited) putExtra("block_reason", "goal")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         try {
@@ -774,7 +813,7 @@ class AppMonitorService : AccessibilityService() {
         } catch (e: Exception) {
             Log.e(TAG, "Falha ao abrir overlay", e)
         }
-        sendLimitNotification(packageName)
+        sendLimitNotification(packageName, goalLimited)
     }
 
     private fun getGracePeriodMillis(): Long = 30_000L // 30s de tolerancia
@@ -822,11 +861,14 @@ class AppMonitorService : AccessibilityService() {
         }
     }
 
-    private fun sendLimitNotification(packageName: String) {
+    private fun sendLimitNotification(packageName: String, goalLimited: Boolean = false) {
         val label = getAppLabel(packageName)
         val notification = NotificationCompat.Builder(this, CHANNEL_LIMITS)
-            .setContentTitle("Limite atingido")
-            .setContentText("$label excedeu o tempo limite diario")
+            .setContentTitle(if (goalLimited) "Meta semanal atingida" else "Limite atingido")
+            .setContentText(
+                if (goalLimited) "$label atingiu o limite semanal da sua meta"
+                else "$label excedeu o tempo limite diario"
+            )
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentIntent(openAppIntent())
             .setAutoCancel(true)

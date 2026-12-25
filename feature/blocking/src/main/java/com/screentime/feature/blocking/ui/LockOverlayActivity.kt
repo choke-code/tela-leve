@@ -71,6 +71,7 @@ class LockOverlayActivity : ComponentActivity() {
 
     private var lockedPackage by mutableStateOf<String?>(null)
     private var blockedSite by mutableStateOf<String?>(null)
+    private var blockReason by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,6 +108,7 @@ class LockOverlayActivity : ComponentActivity() {
                     LockOverlayContent(
                         packageName = pkg,
                         blockedSite = null,
+                        goalLimited = blockReason == "goal",
                         onGoHome = { goHome() }
                     )
                 }
@@ -126,11 +128,13 @@ class LockOverlayActivity : ComponentActivity() {
         if (site != null) {
             blockedSite = site
             lockedPackage = null
+            blockReason = null
             isOverlayVisible = true
             visibleSite = site
         } else if (pkg != null) {
             lockedPackage = pkg
             blockedSite = null
+            blockReason = intent.getStringExtra("block_reason")
             isOverlayVisible = true
             visibleSite = null
         }
@@ -165,6 +169,7 @@ private val Halo = Color(0xFF9CC6F2)
 fun LockOverlayContent(
     packageName: String?,
     blockedSite: String?,
+    goalLimited: Boolean = false,
     onGoHome: () -> Unit
 ) {
     val context = LocalContext.current
@@ -279,17 +284,21 @@ fun LockOverlayContent(
             Spacer(modifier = Modifier.height(32.dp))
 
             Text(
-                text = if (isSiteBlock) "Site bloqueado" else "Tempo esgotado",
+                text = when {
+                    isSiteBlock -> "Site bloqueado"
+                    goalLimited -> "Meta semanal atingida"
+                    else -> "Tempo esgotado"
+                },
                 style = MaterialTheme.typography.headlineLargeEmphasized,
                 color = SoftWhite,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = if (isSiteBlock) {
-                    "$blockedSite esta na sua lista de sites bloqueados."
-                } else {
-                    "Voce usou todo o tempo de $label hoje."
+                text = when {
+                    isSiteBlock -> "$blockedSite esta na sua lista de sites bloqueados."
+                    goalLimited -> "Voce usou todo o tempo da sua meta semanal para $label."
+                    else -> "Voce usou todo o tempo de $label hoje."
                 },
                 style = MaterialTheme.typography.bodyLarge,
                 color = SoftWhite.copy(alpha = 0.66f),
@@ -298,10 +307,10 @@ fun LockOverlayContent(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = if (isSiteBlock) {
-                    "Para liberar, desative o site na aba Sites do Tela Leve."
-                } else {
-                    "Amanha o contador recomeca. Descanse um pouco."
+                text = when {
+                    isSiteBlock -> "Para liberar, desative o site na aba Sites do Tela Leve."
+                    goalLimited -> "A meta recomeca no domingo. Para encerrar antes, use Metas no Tela Leve (pede PIN)."
+                    else -> "Amanha o contador recomeca. Descanse um pouco."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = SoftWhite.copy(alpha = 0.42f),

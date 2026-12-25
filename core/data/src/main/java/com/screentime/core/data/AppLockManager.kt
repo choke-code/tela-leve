@@ -3,6 +3,7 @@ package com.screentime.core.data
 import android.content.Context
 import com.screentime.core.common.isDeviceSecure
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,6 +24,9 @@ class AppLockManager @Inject constructor(
 ) {
 
     private var unlockedUntilMs: Long = 0L
+
+    /** Fluxo do estado da protecao por PIN (para telas que reagem a ativacao). */
+    val lockEnabledFlow: Flow<Boolean> get() = settingsRepository.pinLockEnabled
 
     suspend fun isLockEnabled(): Boolean = settingsRepository.pinLockEnabled.first()
 

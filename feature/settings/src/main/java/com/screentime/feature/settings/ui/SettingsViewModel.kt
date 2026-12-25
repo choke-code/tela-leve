@@ -27,6 +27,7 @@ import com.screentime.core.data.AppLockManager
 import com.screentime.core.data.PinGuard
 import com.screentime.core.data.PinRequest
 import com.screentime.core.data.SettingsRepository
+import com.screentime.core.domain.repository.AppRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -39,7 +40,8 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context,
     private val settingsRepository: SettingsRepository,
-    private val appLockManager: AppLockManager
+    private val appLockManager: AppLockManager,
+    private val appRepository: AppRepository
 ) : ViewModel() {
 
     private val pinGuard = PinGuard(appLockManager)
@@ -306,11 +308,20 @@ class SettingsViewModel @Inject constructor(
 
     fun disablePinLock() {
         viewModelScope.launch {
+            if (appRepository.hasActiveGoal()) {
+                _exportImportError.value = "Existe uma meta ativa. Encerre a meta em Metas antes de desativar o PIN."
+                _exportImportSuccess.value = null
+                return@launch
+            }
             pinGuard.runOrRequest(
                 title = "Desativar proteção",
                 message = "Confirme para desativar o PIN. Remover sites e desligar bloqueios voltam a ficar livres."
             ) {
                 viewModelScope.launch {
+                    if (appRepository.hasActiveGoal()) {
+                        _exportImportError.value = "Existe uma meta ativa. Encerre a meta em Metas antes de desativar o PIN."
+                        return@launch
+                    }
                     appLockManager.disableLock()
                     _pinLockEnabled.value = false
                     _exportImportSuccess.value = "Proteção com PIN desativada"

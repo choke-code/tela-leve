@@ -64,6 +64,8 @@ import com.screentime.core.data.SettingsRepository
 import com.screentime.core.ui.theme.ScreenTimeTheme
 import com.screentime.feature.apps.ui.AppDetailScreen
 import com.screentime.feature.apps.ui.AppsScreen
+import com.screentime.feature.apps.ui.GoalCreateScreen
+import com.screentime.feature.apps.ui.GoalsScreen
 import com.screentime.feature.apps.ui.HomeScreen
 import com.screentime.feature.apps.ui.WeeklyScheduleScreen
 import com.screentime.feature.blocking.service.AppMonitorService
@@ -332,6 +334,12 @@ fun AppNavHost(mainViewModel: MainViewModel) {
             composable("weekly_schedule/{packageName}") {
                 val packageName = it.arguments?.getString("packageName") ?: ""
                 WeeklyScheduleScreen(navController = navController, packageName = packageName)
+            }
+            composable("goals") {
+                GoalsScreen(navController = navController)
+            }
+            composable("goal_create") {
+                GoalCreateScreen(navController = navController)
             }
             composable("site_detail/{domain}") {
                 val domain = it.arguments?.getString("domain") ?: ""

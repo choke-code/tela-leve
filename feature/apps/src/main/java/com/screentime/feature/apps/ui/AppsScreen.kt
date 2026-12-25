@@ -66,7 +66,10 @@ fun AppsScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             LeveHeader(
                 title = "Apps",
-                subtitle = if (isLoading) "Carregando apps..." else "${filteredApps.size} apps encontrados"
+                subtitle = if (isLoading) "Carregando apps..." else "${filteredApps.size} apps encontrados",
+                trailing = {
+                    GoalsShortcutButton(onClick = { navController.navigate("goals") })
+                }
             )
 
             Column(

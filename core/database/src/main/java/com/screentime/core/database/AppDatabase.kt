@@ -13,6 +13,7 @@ import com.screentime.core.database.dao.SiteDao
 import com.screentime.core.domain.model.AppInfo
 import com.screentime.core.domain.model.AppLimit
 import com.screentime.core.domain.model.BlockedSite
+import com.screentime.core.domain.model.Goal
 import com.screentime.core.domain.model.SiteAccessAttempt
 import com.screentime.core.domain.model.SiteSchedule
 import com.screentime.core.domain.model.UsageHistory
@@ -26,9 +27,10 @@ import com.screentime.core.domain.model.WeeklySchedule
         UsageHistory::class,
         BlockedSite::class,
         SiteSchedule::class,
-        SiteAccessAttempt::class
+        SiteAccessAttempt::class,
+        Goal::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -54,10 +56,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
         
-        // Future migrations go here
+        // v2: tabela de metas (goals). Mantem os dados existentes do usuario.
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                // Example migration when schema changes
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `goals` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `packageNames` TEXT NOT NULL,
+                        `weeklyLimitMillis` INTEGER NOT NULL,
+                        `durationDays` INTEGER NOT NULL,
+                        `startAt` INTEGER NOT NULL,
+                        `endAt` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `endedEarlyAt` INTEGER
+                    )
+                    """.trimIndent()
+                )
             }
         }
     }

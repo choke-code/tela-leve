@@ -8,10 +8,12 @@ import com.screentime.core.database.AppDatabase
 import com.screentime.core.database.dao.AppDao
 import com.screentime.core.domain.model.AppInfo
 import com.screentime.core.domain.model.AppLimit
+import com.screentime.core.domain.model.Goal
 import com.screentime.core.domain.model.UsageHistory
 import com.screentime.core.domain.model.WeeklySchedule
 import com.screentime.core.domain.repository.AppRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -112,4 +114,24 @@ class AppRepositoryImpl @Inject constructor(
 
     // Cleanup
     override suspend fun deleteOldUsageHistory(beforeDate: Long): Int = appDao.deleteOldUsageHistory(beforeDate)
+
+    // Metas (goals)
+    override suspend fun createGoal(goal: Goal): Long = appDao.upsertGoal(goal)
+
+    override fun getAllGoals(): Flow<List<Goal>> = appDao.getAllGoals()
+
+    override suspend fun getAllGoalsOnce(): List<Goal> = appDao.getAllGoalsOnce()
+
+    override suspend fun endGoalEarly(id: Long, now: Long) {
+        val goal = appDao.getGoalById(id) ?: return
+        if (goal.isActiveAt(now)) {
+            appDao.upsertGoal(goal.copy(endedEarlyAt = now))
+        }
+    }
+
+    override suspend fun getWeeklyUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Long =
+        if (packages.isEmpty()) 0L else appDao.getUsageSumForPackagesOnce(packages, startDate, endDate)
+
+    override fun observeWeeklyUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Flow<Long> =
+        if (packages.isEmpty()) flowOf(0L) else appDao.getUsageSumForPackages(packages, startDate, endDate)
 }

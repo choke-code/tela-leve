@@ -2,6 +2,7 @@ package com.screentime.core.domain.repository
 
 import com.screentime.core.domain.model.AppInfo
 import com.screentime.core.domain.model.AppLimit
+import com.screentime.core.domain.model.Goal
 import com.screentime.core.domain.model.UsageHistory
 import com.screentime.core.domain.model.WeeklySchedule
 import kotlinx.coroutines.flow.Flow
@@ -50,4 +51,20 @@ interface AppRepository {
 
     // Cleanup
     suspend fun deleteOldUsageHistory(beforeDate: Long): Int
+
+    // Metas (goals)
+    suspend fun createGoal(goal: Goal): Long
+    fun getAllGoals(): Flow<List<Goal>>
+    suspend fun getAllGoalsOnce(): List<Goal>
+    suspend fun endGoalEarly(id: Long, now: Long = System.currentTimeMillis())
+    suspend fun getWeeklyUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Long
+    fun observeWeeklyUsageForPackages(packages: List<String>, startDate: Long, endDate: Long): Flow<Long>
+
+    /** Meta ativa que inclui o app, se houver. */
+    suspend fun getActiveGoalForPackage(packageName: String, now: Long = System.currentTimeMillis()): Goal? =
+        getAllGoalsOnce().firstOrNull { it.isActiveAt(now) && it.packages.contains(packageName) }
+
+    /** Existe alguma meta ativa (usado para impedir desligar o PIN com meta em andamento). */
+    suspend fun hasActiveGoal(now: Long = System.currentTimeMillis()): Boolean =
+        getAllGoalsOnce().any { it.isActiveAt(now) }
 }

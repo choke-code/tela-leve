@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.screentime.core.domain.model.AppInfo
 import com.screentime.core.domain.model.AppLimit
+import com.screentime.core.domain.model.Goal
 import com.screentime.core.domain.model.UsageHistory
 import com.screentime.core.domain.model.WeeklySchedule
 import kotlinx.coroutines.flow.Flow
@@ -135,4 +136,32 @@ interface AppDao {
     
     @Query("DELETE FROM usage_history WHERE date < :cutoffDate")
     suspend fun deleteOldUsageHistory(cutoffDate: Long): Int
+
+    // Metas (goals)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoal(goal: Goal): Long
+
+    @Query("SELECT * FROM goals WHERE id = :id")
+    suspend fun getGoalById(id: Long): Goal?
+
+    @Query("SELECT * FROM goals ORDER BY createdAt DESC")
+    fun getAllGoals(): Flow<List<Goal>>
+
+    @Query("SELECT * FROM goals ORDER BY createdAt DESC")
+    suspend fun getAllGoalsOnce(): List<Goal>
+
+    @Query("DELETE FROM goals WHERE id = :id")
+    suspend fun deleteGoal(id: Long)
+
+    @Query("""
+        SELECT COALESCE(SUM(totalForegroundMillis), 0) FROM usage_history
+        WHERE packageName IN (:packages) AND date >= :startDate AND date <= :endDate
+    """)
+    suspend fun getUsageSumForPackagesOnce(packages: List<String>, startDate: Long, endDate: Long): Long
+
+    @Query("""
+        SELECT COALESCE(SUM(totalForegroundMillis), 0) FROM usage_history
+        WHERE packageName IN (:packages) AND date >= :startDate AND date <= :endDate
+    """)
+    fun getUsageSumForPackages(packages: List<String>, startDate: Long, endDate: Long): Flow<Long>
 }

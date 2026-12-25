@@ -5,23 +5,45 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.screentime.core.common.Constants
 import com.screentime.core.common.getCurrentDayOfWeek
+import com.screentime.core.data.AppLockManager
+import com.screentime.core.data.PinGuard
+import com.screentime.core.data.PinRequest
 import com.screentime.core.domain.model.AppInfo
 import com.screentime.core.domain.model.AppLimit
+import com.screentime.core.domain.model.Goal
 import com.screentime.feature.apps.repository.AppUsageWithLimit
 import com.screentime.core.domain.model.WeeklySchedule
 import com.screentime.core.domain.repository.AppRepository
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
 class AppsViewModel @Inject constructor(
-    val appRepository: AppRepository
+    val appRepository: AppRepository,
+    appLockManager: AppLockManager
 ) : ViewModel() {
+
+    private val pinGuard = PinGuard(appLockManager)
+    val pinRequest: StateFlow<PinRequest?> = pinGuard.request
+
+    suspend fun submitPin(pin: String): Boolean = pinGuard.verifyPin(pin)
+    suspend fun submitDeviceCredential() = pinGuard.confirmWithDeviceCredential()
+    fun cancelPinRequest() = pinGuard.cancel()
+
+    /** Pacotes que estao em alguma meta ativa (programacao travada). */
+    val activeGoalPackages: StateFlow<Set<String>> = appRepository.getAllGoals()
+        .map { goals ->
+            val now = System.currentTimeMillis()
+            goals.filter { it.isActiveAt(now) }.flatMap { it.packages }.toSet()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     
     // UI State
     private val _searchQuery = MutableStateFlow("")
@@ -122,59 +144,127 @@ class AppsViewModel @Inject constructor(
         }
     }
     
-    // Limit operations
+    // Limit operations (protegidas por PIN e travadas em meta ativa)
     fun setLimit(packageName: String, dailyLimitMillis: Long) {
+        if (activeGoalPackages.value.contains(packageName)) return
         viewModelScope.launch {
-            val limit = AppLimit(
-                packageName = packageName,
-                dailyLimitMillis = dailyLimitMillis,
-                isEnabled = dailyLimitMillis > 0
-            )
-            appRepository.upsertLimit(limit)
-        }
-    }
-    
-    fun removeLimit(packageName: String) {
-        viewModelScope.launch {
-            appRepository.deleteLimit(packageName)
-        }
-    }
-    
-    fun toggleLimitEnabled(packageName: String, enabled: Boolean) {
-        viewModelScope.launch {
-            val limit: AppLimit? = appRepository.getLimit(packageName).first()
-            limit?.let { l ->
-                val updated = l.copy(isEnabled = enabled)
-                appRepository.upsertLimit(updated)
+            val current = appRepository.getLimit(packageName).first()
+            val isFirstLimit = current == null || current.dailyLimitMillis <= 0
+            val apply = {
+                viewModelScope.launch {
+                    val limit = AppLimit(
+                        packageName = packageName,
+                        dailyLimitMillis = dailyLimitMillis,
+                        isEnabled = dailyLimitMillis > 0
+                    )
+                    appRepository.upsertLimit(limit)
+                }
+                Unit
+            }
+            if (isFirstLimit) {
+                apply()
+            } else {
+                pinGuard.runOrRequest(
+                    title = "Alterar limite",
+                    message = "Confirme para alterar o limite diário deste app."
+                ) { apply() }
             }
         }
     }
     
-    // Weekly schedule operations
-    fun setWeeklySchedules(packageName: String, schedules: List<WeeklySchedule>) {
+    fun removeLimit(packageName: String) {
+        if (activeGoalPackages.value.contains(packageName)) return
         viewModelScope.launch {
-            appRepository.upsertSchedules(schedules)
+            pinGuard.runOrRequest(
+                title = "Remover limite",
+                message = "Confirme para remover o limite diário deste app."
+            ) {
+                viewModelScope.launch { appRepository.deleteLimit(packageName) }
+            }
         }
     }
     
-    fun updateDaySchedule(packageName: String, dayOfWeek: Int, limitMillis: Long, isEnabled: Boolean) {
+    fun toggleLimitEnabled(packageName: String, enabled: Boolean) {
+        if (activeGoalPackages.value.contains(packageName)) return
         viewModelScope.launch {
-            val schedule = WeeklySchedule(
-                packageName = packageName,
-                dayOfWeek = dayOfWeek,
-                limitMillis = limitMillis,
-                isEnabled = isEnabled
-            )
-            appRepository.upsertSchedule(schedule)
+            val limit: AppLimit? = appRepository.getLimit(packageName).first()
+            if (limit == null) return@launch
+            val apply = {
+                viewModelScope.launch {
+                    appRepository.upsertLimit(limit.copy(isEnabled = enabled))
+                }
+                Unit
+            }
+            if (enabled) {
+                apply()
+            } else {
+                pinGuard.runOrRequest(
+                    title = "Desativar limite",
+                    message = "Confirme para desativar o limite diário deste app."
+                ) { apply() }
+            }
+        }
+    }
+    
+    // Weekly schedule operations (protegidas por PIN e travadas em meta ativa)
+    fun setWeeklySchedules(packageName: String, schedules: List<WeeklySchedule>, onDone: () -> Unit = {}) {
+        if (activeGoalPackages.value.contains(packageName)) return
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Alterar programação",
+                message = "Confirme para alterar os limites por dia da semana."
+            ) {
+                viewModelScope.launch {
+                    appRepository.upsertSchedules(schedules)
+                    onDone()
+                }
+            }
+        }
+    }
+    
+    fun updateDaySchedule(
+        packageName: String,
+        dayOfWeek: Int,
+        limitMillis: Long,
+        isEnabled: Boolean,
+        onDone: () -> Unit = {}
+    ) {
+        if (activeGoalPackages.value.contains(packageName)) return
+        viewModelScope.launch {
+            val label = appRepository.getApp(packageName).first()?.label ?: packageName
+            pinGuard.runOrRequest(
+                title = "Alterar programação",
+                message = "Confirme para alterar o limite de $label nesse dia da semana."
+            ) {
+                viewModelScope.launch {
+                    val schedule = WeeklySchedule(
+                        packageName = packageName,
+                        dayOfWeek = dayOfWeek,
+                        limitMillis = limitMillis,
+                        isEnabled = isEnabled
+                    )
+                    appRepository.upsertSchedule(schedule)
+                    onDone()
+                }
+            }
         }
     }
     
     fun copyDaySchedule(packageName: String, fromDay: Int, toDay: Int) {
+        if (activeGoalPackages.value.contains(packageName)) return
         viewModelScope.launch {
-            val schedule: WeeklySchedule? = appRepository.getSchedule(packageName, fromDay).first()
-            schedule?.let { s ->
-                val copied = s.copy(dayOfWeek = toDay)
-                appRepository.upsertSchedule(copied)
+            val label = appRepository.getApp(packageName).first()?.label ?: packageName
+            pinGuard.runOrRequest(
+                title = "Alterar programação",
+                message = "Confirme para copiar a programação para $label."
+            ) {
+                viewModelScope.launch {
+                    val schedule: WeeklySchedule? = appRepository.getSchedule(packageName, fromDay).first()
+                    schedule?.let { s ->
+                        val copied = s.copy(dayOfWeek = toDay)
+                        appRepository.upsertSchedule(copied)
+                    }
+                }
             }
         }
     }

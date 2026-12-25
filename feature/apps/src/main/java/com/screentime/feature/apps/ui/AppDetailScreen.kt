@@ -55,13 +55,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
+import com.screentime.core.common.formatDate
 import com.screentime.core.common.formatDuration
 import com.screentime.core.common.getTodayStartMillis
+import com.screentime.core.data.AppLockManager
+import com.screentime.core.data.PinGuard
+import com.screentime.core.data.PinRequest
 import com.screentime.core.domain.model.AppInfo
 import com.screentime.core.domain.model.AppLimit
+import com.screentime.core.domain.model.Goal
 import com.screentime.core.domain.model.WeeklySchedule
 import com.screentime.core.domain.repository.AppRepository
 import com.screentime.core.ui.component.AppIcon
+import com.screentime.core.ui.component.PinGuardHost
 import com.screentime.core.ui.component.TonalIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,8 +77,16 @@ import javax.inject.Inject
 
 @HiltViewModel
 class AppDetailViewModel @Inject constructor(
-    private val appRepository: AppRepository
+    private val appRepository: AppRepository,
+    appLockManager: AppLockManager
 ) : ViewModel() {
+
+    private val pinGuard = PinGuard(appLockManager)
+    val pinRequest: StateFlow<PinRequest?> = pinGuard.request
+
+    suspend fun submitPin(pin: String): Boolean = pinGuard.verifyPin(pin)
+    suspend fun submitDeviceCredential() = pinGuard.confirmWithDeviceCredential()
+    fun cancelPinRequest() = pinGuard.cancel()
 
     private val _app = MutableStateFlow<AppInfo?>(null)
     val app: StateFlow<AppInfo?> = _app
@@ -86,7 +100,13 @@ class AppDetailViewModel @Inject constructor(
     private val _schedules = MutableStateFlow<List<WeeklySchedule>>(emptyList())
     val schedules: StateFlow<List<WeeklySchedule>> = _schedules
 
+    private val _activeGoal = MutableStateFlow<Goal?>(null)
+    val activeGoal: StateFlow<Goal?> = _activeGoal
+
     private var observed: String? = null
+
+    private val label: String
+        get() = _app.value?.label ?: observed ?: "este app"
 
     fun observe(packageName: String) {
         if (observed == packageName) return
@@ -105,43 +125,91 @@ class AppDetailViewModel @Inject constructor(
         viewModelScope.launch {
             appRepository.getSchedulesForApp(packageName).collect { _schedules.value = it }
         }
-    }
-
-    fun setLimit(packageName: String, minutes: Int) {
-        if (minutes <= 0) return
         viewModelScope.launch {
-            val current = _limit.value
-            appRepository.upsertLimit(
-                (current ?: AppLimit(packageName = packageName)).copy(
-                    packageName = packageName,
-                    dailyLimitMillis = minutes * 60_000L,
-                    isEnabled = true,
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
-        }
-    }
-
-    fun setLimitEnabled(packageName: String, enabled: Boolean) {
-        viewModelScope.launch {
-            val current = _limit.value
-            if (current == null) {
-                if (!enabled) return@launch
-                appRepository.upsertLimit(
-                    AppLimit(
-                        packageName = packageName,
-                        dailyLimitMillis = 60 * 60_000L,
-                        isEnabled = true
-                    )
-                )
-            } else {
-                appRepository.upsertLimit(current.copy(isEnabled = enabled))
+            appRepository.getAllGoals().collect { goals ->
+                val now = System.currentTimeMillis()
+                _activeGoal.value = goals.firstOrNull {
+                    it.isActiveAt(now) && it.packages.contains(packageName)
+                }
             }
         }
     }
 
+    fun setLimit(packageName: String, minutes: Int, onDone: () -> Unit = {}) {
+        if (minutes <= 0) return
+        if (_activeGoal.value?.isActiveAt() == true) return
+        viewModelScope.launch {
+            val current = _limit.value
+            val isFirstLimit = current == null || current.dailyLimitMillis <= 0
+            if (isFirstLimit) {
+                applySetLimit(packageName, minutes)
+                onDone()
+            } else {
+                pinGuard.runOrRequest(
+                    title = "Alterar limite",
+                    message = "Confirme para alterar o limite diário de $label."
+                ) {
+                    viewModelScope.launch {
+                        applySetLimit(packageName, minutes)
+                        onDone()
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun applySetLimit(packageName: String, minutes: Int) {
+        val current = _limit.value
+        appRepository.upsertLimit(
+            (current ?: AppLimit(packageName = packageName)).copy(
+                packageName = packageName,
+                dailyLimitMillis = minutes * 60_000L,
+                isEnabled = true,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun setLimitEnabled(packageName: String, enabled: Boolean) {
+        if (_activeGoal.value?.isActiveAt() == true) return
+        if (enabled) {
+            viewModelScope.launch { applySetLimitEnabled(packageName, true) }
+        } else {
+            viewModelScope.launch {
+                pinGuard.runOrRequest(
+                    title = "Desativar limite",
+                    message = "Confirme para desativar o limite diário de $label."
+                ) { viewModelScope.launch { applySetLimitEnabled(packageName, false) } }
+            }
+        }
+    }
+
+    private suspend fun applySetLimitEnabled(packageName: String, enabled: Boolean) {
+        val current = _limit.value
+        if (current == null) {
+            if (!enabled) return
+            appRepository.upsertLimit(
+                AppLimit(
+                    packageName = packageName,
+                    dailyLimitMillis = 60 * 60_000L,
+                    isEnabled = true
+                )
+            )
+        } else {
+            appRepository.upsertLimit(current.copy(isEnabled = enabled))
+        }
+    }
+
     fun removeLimit(packageName: String) {
-        viewModelScope.launch { appRepository.deleteLimit(packageName) }
+        if (_activeGoal.value?.isActiveAt() == true) return
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Remover limite",
+                message = "Confirme para remover o limite diário de $label."
+            ) {
+                viewModelScope.launch { appRepository.deleteLimit(packageName) }
+            }
+        }
     }
 }
 
@@ -158,6 +226,9 @@ fun AppDetailScreen(
     val limit by viewModel.limit.collectAsStateWithLifecycle()
     val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
     val schedules by viewModel.schedules.collectAsStateWithLifecycle()
+    val activeGoal by viewModel.activeGoal.collectAsStateWithLifecycle()
+    val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
+    val goalLocked = activeGoal?.isActiveAt() == true
 
     var showEditor by remember { mutableStateOf(false) }
 
@@ -297,10 +368,12 @@ fun AppDetailScreen(
                                     color = colors.onSurfaceVariant
                                 )
                             }
-                            Switch(
-                                checked = limitActive,
-                                onCheckedChange = { viewModel.setLimitEnabled(packageName, it) }
-                            )
+                            if (!goalLocked) {
+                                Switch(
+                                    checked = limitActive,
+                                    onCheckedChange = { viewModel.setLimitEnabled(packageName, it) }
+                                )
+                            }
                         }
 
                         if (limitMillis > 0) {
@@ -333,26 +406,44 @@ fun AppDetailScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { showEditor = true },
-                                modifier = Modifier.weight(1f),
+                        if (goalLocked && activeGoal != null) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Protegido por uma meta até ${activeGoal!!.endAt.formatDate()}. " +
+                                    "O limite diário e a programação ficam travados até o fim da meta.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = { navController.navigate("goals") },
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = MaterialShapes.Pill.toShape()
                             ) {
-                                Text(if (limitMillis > 0) "Editar limite" else "Definir limite")
+                                Text("Ver meta")
                             }
-                            if (limit != null) {
-                                OutlinedButton(
-                                    onClick = { viewModel.removeLimit(packageName) },
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = { showEditor = true },
                                     modifier = Modifier.weight(1f),
                                     shape = MaterialShapes.Pill.toShape()
                                 ) {
-                                    Text("Remover")
+                                    Text(if (limitMillis > 0) "Editar limite" else "Definir limite")
+                                }
+                                if (limit != null) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.removeLimit(packageName) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = MaterialShapes.Pill.toShape()
+                                    ) {
+                                        Text("Remover")
+                                    }
                                 }
                             }
                         }
@@ -391,12 +482,20 @@ fun AppDetailScreen(
                             color = colors.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(
-                            onClick = { navController.navigate("weekly_schedule/$packageName") },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialShapes.Pill.toShape()
-                        ) {
-                            Text("Abrir programação semanal")
+                        if (goalLocked) {
+                            Text(
+                                text = "Programação travada enquanto a meta estiver ativa.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant
+                            )
+                        } else {
+                            OutlinedButton(
+                                onClick = { navController.navigate("weekly_schedule/$packageName") },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialShapes.Pill.toShape()
+                            ) {
+                                Text("Abrir programação semanal")
+                            }
                         }
                     }
                 }
@@ -409,9 +508,17 @@ fun AppDetailScreen(
             initialMinutes = ((limitMillis / 60_000L).toInt()).takeIf { it > 0 } ?: 60,
             onDismiss = { showEditor = false },
             onConfirm = { minutes ->
-                viewModel.setLimit(packageName, minutes)
                 showEditor = false
+                viewModel.setLimit(packageName, minutes)
             }
         )
     }
+
+    PinGuardHost(
+        title = pinRequest?.title,
+        message = pinRequest?.message,
+        onSubmitPin = { pin -> viewModel.submitPin(pin) },
+        onDeviceCredentialConfirmed = { viewModel.submitDeviceCredential() },
+        onCancel = { viewModel.cancelPinRequest() }
+    )
 }

@@ -59,6 +59,7 @@ import com.screentime.core.common.Constants
 import com.screentime.core.common.formatDuration
 import com.screentime.core.domain.model.WeeklySchedule
 import com.screentime.core.ui.component.FilterChip
+import com.screentime.core.ui.component.PinGuardHost
 import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -80,6 +81,9 @@ fun WeeklyScheduleScreen(
     var editingDay by remember { mutableStateOf<Int?>(null) }
     var copiedSchedule by remember { mutableStateOf<WeeklySchedule?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
+    val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
+    val activeGoalPackages by viewModel.activeGoalPackages.collectAsStateWithLifecycle()
+    val lockedByGoal = activeGoalPackages.contains(packageName)
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -110,7 +114,11 @@ fun WeeklyScheduleScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Toque em um dia para editar. Segure para copiar a programação do dia.",
+                    text = if (lockedByGoal) {
+                        "Este app está em uma meta ativa: a programação fica travada até o fim da meta."
+                    } else {
+                        "Toque em um dia para editar. Segure para copiar a programação do dia. Alterações pedem PIN."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -136,7 +144,13 @@ fun WeeklyScheduleScreen(
                             limitMillis = schedule?.limitMillis ?: 0,
                             isEnabled = schedule?.isEnabled == true,
                             isSelected = editingDay == day,
-                            onClick = { editingDay = day },
+                            onClick = {
+                                if (lockedByGoal) {
+                                    infoMessage = "App em uma meta ativa: encerre a meta em Metas para editar."
+                                } else {
+                                    editingDay = day
+                                }
+                            },
                             onLongClick = {
                                 if (schedule != null && schedule.limitMillis > 0) {
                                     copiedSchedule = schedule
@@ -167,27 +181,37 @@ fun WeeklyScheduleScreen(
             copiedSchedule = copiedSchedule,
             onDismiss = { editingDay = null },
             onSave = { minutes, enabled ->
+                editingDay = null
                 viewModel.updateDaySchedule(
                     packageName = packageName,
                     dayOfWeek = day,
                     limitMillis = minutes * 60_000L,
                     isEnabled = enabled
-                )
-                editingDay = null
-                infoMessage = "${Constants.DAY_NAMES[day]}: limite salvo."
+                ) {
+                    infoMessage = "${Constants.DAY_NAMES[day]}: limite salvo."
+                }
             },
             onClear = {
+                editingDay = null
                 viewModel.updateDaySchedule(
                     packageName = packageName,
                     dayOfWeek = day,
                     limitMillis = 0,
                     isEnabled = false
-                )
-                editingDay = null
-                infoMessage = "${Constants.DAY_NAMES[day]}: sem limite."
+                ) {
+                    infoMessage = "${Constants.DAY_NAMES[day]}: sem limite."
+                }
             }
         )
     }
+
+    PinGuardHost(
+        title = pinRequest?.title,
+        message = pinRequest?.message,
+        onSubmitPin = { pin -> viewModel.submitPin(pin) },
+        onDeviceCredentialConfirmed = { viewModel.submitDeviceCredential() },
+        onCancel = { viewModel.cancelPinRequest() }
+    )
 }
 
 @OptIn(
