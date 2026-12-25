@@ -62,10 +62,14 @@ import androidx.navigation.NavController
 import com.screentime.core.common.Constants
 import com.screentime.core.common.getTodayEndMillis
 import com.screentime.core.common.getTodayStartMillis
+import com.screentime.core.data.AppLockManager
+import com.screentime.core.data.PinGuard
+import com.screentime.core.data.PinRequest
 import com.screentime.core.domain.model.BlockedSite
 import com.screentime.core.domain.model.SiteAccessAttempt
 import com.screentime.core.domain.model.SiteSchedule
 import com.screentime.core.domain.repository.SiteRepository
+import com.screentime.core.ui.component.PinGuardHost
 import com.screentime.core.ui.component.StatusPill
 import com.screentime.core.ui.component.TonalIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -79,8 +83,16 @@ import javax.inject.Inject
 @HiltViewModel
 class SiteDetailViewModel @Inject constructor(
     private val siteRepository: SiteRepository,
+    private val appLockManager: AppLockManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
+
+    private val pinGuard = PinGuard(appLockManager)
+    val pinRequest: StateFlow<PinRequest?> = pinGuard.request
+
+    suspend fun submitPin(pin: String): Boolean = pinGuard.verifyPin(pin)
+    suspend fun submitDeviceCredential() = pinGuard.confirmWithDeviceCredential()
+    fun cancelPinRequest() = pinGuard.cancel()
 
     private val _site = MutableStateFlow<BlockedSite?>(null)
     val site: StateFlow<BlockedSite?> = _site
@@ -109,6 +121,19 @@ class SiteDetailViewModel @Inject constructor(
     }
 
     fun setEnabled(domain: String, enabled: Boolean) {
+        if (enabled) {
+            applyEnabled(domain, true)
+        } else {
+            viewModelScope.launch {
+                pinGuard.runOrRequest(
+                    title = "Desativar site",
+                    message = "Confirme para desativar o bloqueio de $domain."
+                ) { applyEnabled(domain, false) }
+            }
+        }
+    }
+
+    private fun applyEnabled(domain: String, enabled: Boolean) {
         viewModelScope.launch {
             _site.value?.let {
                 siteRepository.upsertSite(
@@ -120,6 +145,19 @@ class SiteDetailViewModel @Inject constructor(
     }
 
     fun setDayBlocked(domain: String, dayOfWeek: Int, blocked: Boolean) {
+        if (blocked) {
+            applyDayBlocked(domain, dayOfWeek, true)
+        } else {
+            viewModelScope.launch {
+                pinGuard.runOrRequest(
+                    title = "Liberar dia",
+                    message = "Confirme para liberar $domain nesse dia da semana."
+                ) { applyDayBlocked(domain, dayOfWeek, false) }
+            }
+        }
+    }
+
+    private fun applyDayBlocked(domain: String, dayOfWeek: Int, blocked: Boolean) {
         viewModelScope.launch {
             val current = _schedules.value.firstOrNull { it.dayOfWeek == dayOfWeek }
                 ?: SiteSchedule(domain = domain, dayOfWeek = dayOfWeek)
@@ -129,6 +167,15 @@ class SiteDetailViewModel @Inject constructor(
     }
 
     fun setDayTime(domain: String, dayOfWeek: Int, startMinutes: Int, endMinutes: Int) {
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Alterar horário",
+                message = "Confirme para alterar o horário de bloqueio de $domain."
+            ) { applyDayTime(domain, dayOfWeek, startMinutes, endMinutes) }
+        }
+    }
+
+    private fun applyDayTime(domain: String, dayOfWeek: Int, startMinutes: Int, endMinutes: Int) {
         viewModelScope.launch {
             val current = _schedules.value.firstOrNull { it.dayOfWeek == dayOfWeek }
                 ?: SiteSchedule(domain = domain, dayOfWeek = dayOfWeek)
@@ -143,10 +190,18 @@ class SiteDetailViewModel @Inject constructor(
         }
     }
 
-    fun deleteSite(domain: String) {
+    fun deleteSite(domain: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            siteRepository.deleteSite(domain)
-            refreshDns()
+            pinGuard.runOrRequest(
+                title = "Excluir site",
+                message = "Confirme para excluir $domain da lista de bloqueio."
+            ) {
+                viewModelScope.launch {
+                    siteRepository.deleteSite(domain)
+                    refreshDns()
+                    onDone()
+                }
+            }
         }
     }
 
@@ -174,6 +229,7 @@ fun SiteDetailScreen(
     val site by viewModel.site.collectAsStateWithLifecycle()
     val schedules by viewModel.schedules.collectAsStateWithLifecycle()
     val attempts by viewModel.todayAttempts.collectAsStateWithLifecycle()
+    val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -356,8 +412,7 @@ fun SiteDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
-                    viewModel.deleteSite(domain)
-                    navController.popBackStack()
+                    viewModel.deleteSite(domain) { navController.popBackStack() }
                 }) { Text("Excluir", style = MaterialTheme.typography.labelLargeEmphasized) }
             },
             dismissButton = {
@@ -365,6 +420,14 @@ fun SiteDetailScreen(
             }
         )
     }
+
+    PinGuardHost(
+        title = pinRequest?.title,
+        message = pinRequest?.message,
+        onSubmitPin = { pin -> viewModel.submitPin(pin) },
+        onDeviceCredentialConfirmed = { viewModel.submitDeviceCredential() },
+        onCancel = { viewModel.cancelPinRequest() }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -376,6 +439,7 @@ fun SiteScheduleScreen(
 ) {
     LaunchedEffect(domain) { viewModel.observe(domain) }
     val schedules by viewModel.schedules.collectAsStateWithLifecycle()
+    val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -418,6 +482,14 @@ fun SiteScheduleScreen(
             )
         }
     }
+
+    PinGuardHost(
+        title = pinRequest?.title,
+        message = pinRequest?.message,
+        onSubmitPin = { pin -> viewModel.submitPin(pin) },
+        onDeviceCredentialConfirmed = { viewModel.submitDeviceCredential() },
+        onCancel = { viewModel.cancelPinRequest() }
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

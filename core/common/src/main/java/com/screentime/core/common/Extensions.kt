@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.app.KeyguardManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -200,6 +201,24 @@ fun Context.openVpnSettings() {
             }
         }
 }
+
+/**
+ * Existe bloqueio de tela (PIN, padrao ou senha) configurado no aparelho.
+ * Usado como recuperacao quando o usuario esquece o PIN do Tela Leve.
+ */
+fun Context.isDeviceSecure(): Boolean = runCatching {
+    getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+}.getOrDefault(false)
+
+/**
+ * Intent nativa do Android para confirmar o bloqueio de tela do aparelho
+ * (PIN, padrao ou senha). Retorna null se nao houver bloqueio configurado.
+ */
+fun Context.createDeviceCredentialIntent(title: String, description: String): Intent? =
+    runCatching {
+        getSystemService(KeyguardManager::class.java)
+            ?.createConfirmDeviceCredentialIntent(title, description)
+    }.getOrNull()
 
 fun Context.getAppLabel(packageName: String): String {
     return try {

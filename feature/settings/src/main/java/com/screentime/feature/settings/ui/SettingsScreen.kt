@@ -31,8 +31,10 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Password
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TimerOff
@@ -71,6 +73,8 @@ import com.screentime.core.common.SelfBatteryUsage
 import com.screentime.core.ui.component.GroupDivider
 import com.screentime.core.ui.component.LeveHeader
 import com.screentime.core.ui.component.NoticeCard
+import com.screentime.core.ui.component.PinGuardHost
+import com.screentime.core.ui.component.PinSetupDialog
 import com.screentime.core.ui.component.SettingsGroup
 import com.screentime.core.ui.component.SettingsItem
 import com.screentime.core.ui.component.StatusPill
@@ -101,6 +105,9 @@ fun SettingsScreen(
     val exportImportError by viewModel.exportImportError.collectAsStateWithLifecycle()
     val exportImportSuccess by viewModel.exportImportSuccess.collectAsStateWithLifecycle()
     val selfUsage by viewModel.selfUsage.collectAsStateWithLifecycle()
+    val pinLockEnabled by viewModel.pinLockEnabled.collectAsStateWithLifecycle()
+    val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
+    val showPinSetup by viewModel.showPinSetup.collectAsStateWithLifecycle()
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -258,6 +265,48 @@ fun SettingsScreen(
                         value = "$gracePeriodMinutes min",
                         icon = Icons.Filled.TimerOff,
                         onClick = { showGraceDialog = true }
+                    )
+                }
+            }
+
+            item { SectionLabel("Proteção") }
+            item {
+                SettingsGroup {
+                    SwitchItem(
+                        title = "Proteger alterações com PIN",
+                        subtitle = "Pede PIN para remover sites, desligar bloqueios ou mudar regras",
+                        icon = Icons.Filled.Lock,
+                        checked = pinLockEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                viewModel.requestSetOrChangePin(requireCurrent = false)
+                            } else {
+                                viewModel.disablePinLock()
+                            }
+                        }
+                    )
+                    if (pinLockEnabled) {
+                        GroupDivider()
+                        SettingsItem(
+                            title = "Alterar PIN",
+                            subtitle = "Trocar o PIN de proteção",
+                            icon = Icons.Filled.Password,
+                            onClick = { viewModel.requestSetOrChangePin(requireCurrent = true) }
+                        )
+                    }
+                }
+            }
+            if (pinLockEnabled) {
+                item {
+                    Text(
+                        text = if (viewModel.deviceSecure) {
+                            "Se esquecer o PIN, use a senha/bloqueio de tela do celular para recuperar."
+                        } else {
+                            "Seu celular não tem bloqueio de tela configurado: se esquecer o PIN, só limpando os dados do app."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp)
                     )
                 }
             }
@@ -530,6 +579,22 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (showPinSetup) {
+        PinSetupDialog(
+            title = if (pinLockEnabled) "Alterar PIN" else "Criar PIN",
+            onDismiss = { viewModel.dismissPinSetup() },
+            onConfirm = { pin -> viewModel.savePin(pin) }
+        )
+    }
+
+    PinGuardHost(
+        title = pinRequest?.title,
+        message = pinRequest?.message,
+        onSubmitPin = { pin -> viewModel.submitPin(pin) },
+        onDeviceCredentialConfirmed = { viewModel.submitDeviceCredential() },
+        onCancel = { viewModel.cancelPinRequest() }
+    )
 }
 
 /* ------------------------------------------------------------------------- */

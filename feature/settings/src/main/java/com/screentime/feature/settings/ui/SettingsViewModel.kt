@@ -23,6 +23,9 @@ import com.screentime.core.common.openSamsungNeverSleepingSettings
 import com.screentime.core.common.openUsageAccessSettings
 import com.screentime.core.common.openVpnSettings
 import com.screentime.core.common.requestIgnoreBatteryOptimizations
+import com.screentime.core.data.AppLockManager
+import com.screentime.core.data.PinGuard
+import com.screentime.core.data.PinRequest
 import com.screentime.core.data.SettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,9 +38,25 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val appLockManager: AppLockManager
 ) : ViewModel() {
-    
+
+    private val pinGuard = PinGuard(appLockManager)
+    val pinRequest: StateFlow<PinRequest?> = pinGuard.request
+
+    private val _pinLockEnabled = MutableStateFlow(false)
+    val pinLockEnabled: StateFlow<Boolean> = _pinLockEnabled
+
+    private val _showPinSetup = MutableStateFlow(false)
+    val showPinSetup: StateFlow<Boolean> = _showPinSetup
+
+    val deviceSecure: Boolean get() = appLockManager.isDeviceSecure()
+
+    suspend fun submitPin(pin: String): Boolean = pinGuard.verifyPin(pin)
+    suspend fun submitDeviceCredential() = pinGuard.confirmWithDeviceCredential()
+    fun cancelPinRequest() = pinGuard.cancel()
+
     // Permission states
     private val _usageAccessGranted = MutableStateFlow(false)
     private val _overlayGranted = MutableStateFlow(false)
@@ -97,6 +116,7 @@ class SettingsViewModel @Inject constructor(
             launch { settingsRepository.limitNotificationsEnabled.collect { _limitNotificationsEnabled.value = it } }
             launch { settingsRepository.siteNotificationsEnabled.collect { _siteNotificationsEnabled.value = it } }
             launch { settingsRepository.themeMode.collect { _themeMode.value = it } }
+            launch { settingsRepository.pinLockEnabled.collect { _pinLockEnabled.value = it } }
             _isLoading.value = false
         }
     }
@@ -155,8 +175,17 @@ class SettingsViewModel @Inject constructor(
     fun setMonitoringEnabled(enabled: Boolean) {
         // O servico de acessibilidade observa a preferencia monitoring_enabled
         // (via SharedPreferences) e liga/desliga o loop sozinho.
-        viewModelScope.launch {
-            settingsRepository.setMonitoringEnabled(enabled)
+        if (enabled) {
+            viewModelScope.launch { settingsRepository.setMonitoringEnabled(true) }
+        } else {
+            viewModelScope.launch {
+                pinGuard.runOrRequest(
+                    title = "Pausar monitoramento",
+                    message = "Confirme para pausar o monitoramento. Apps e sites deixam de ser bloqueados."
+                ) {
+                    viewModelScope.launch { settingsRepository.setMonitoringEnabled(false) }
+                }
+            }
         }
     }
     
@@ -206,6 +235,15 @@ class SettingsViewModel @Inject constructor(
     
     fun importData(file: File) {
         viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Importar configurações",
+                message = "Confirme para importar o arquivo e substituir suas preferências."
+            ) { applyImportData(file) }
+        }
+    }
+
+    private fun applyImportData(file: File) {
+        viewModelScope.launch {
             _exportImportError.value = null
             _exportImportSuccess.value = null
             val success = settingsRepository.importData(file)
@@ -220,8 +258,64 @@ class SettingsViewModel @Inject constructor(
     
     fun clearAllData() {
         viewModelScope.launch {
-            settingsRepository.clearAllData()
-            _exportImportSuccess.value = "Todos os dados foram limpos"
+            pinGuard.runOrRequest(
+                title = "Limpar todos os dados",
+                message = "Confirme para apagar histórico, limites, sites bloqueados e ajustes."
+            ) {
+                viewModelScope.launch {
+                    settingsRepository.clearAllData()
+                    _pinLockEnabled.value = false
+                    _exportImportSuccess.value = "Todos os dados foram limpos"
+                }
+            }
+        }
+    }
+
+    // Protecao por PIN
+    fun requestSetOrChangePin(requireCurrent: Boolean) {
+        if (!requireCurrent) {
+            _showPinSetup.value = true
+            return
+        }
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Alterar PIN",
+                message = "Confirme seu PIN atual para definir um novo."
+            ) { _showPinSetup.value = true }
+        }
+    }
+
+    fun dismissPinSetup() {
+        _showPinSetup.value = false
+    }
+
+    fun savePin(pin: String) {
+        viewModelScope.launch {
+            _exportImportError.value = null
+            _exportImportSuccess.value = null
+            val ok = appLockManager.setPin(pin)
+            _showPinSetup.value = false
+            if (ok) {
+                _pinLockEnabled.value = true
+                _exportImportSuccess.value = "PIN ativado. Remover sites e desligar bloqueios agora pede PIN."
+            } else {
+                _exportImportError.value = "Não foi possível salvar o PIN. Use de 4 a 6 dígitos."
+            }
+        }
+    }
+
+    fun disablePinLock() {
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Desativar proteção",
+                message = "Confirme para desativar o PIN. Remover sites e desligar bloqueios voltam a ficar livres."
+            ) {
+                viewModelScope.launch {
+                    appLockManager.disableLock()
+                    _pinLockEnabled.value = false
+                    _exportImportSuccess.value = "Proteção com PIN desativada"
+                }
+            }
         }
     }
 

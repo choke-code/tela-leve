@@ -34,6 +34,13 @@ interface SettingsRepository {
     val isFirstRun: Flow<Boolean>
     suspend fun setFirstRunComplete()
 
+    // Bloqueio por PIN (protege acoes que removem ou desativam bloqueios)
+    val pinLockEnabled: Flow<Boolean>
+    suspend fun hasPin(): Boolean
+    suspend fun setPin(pin: String): Boolean
+    suspend fun verifyPin(pin: String): Boolean
+    suspend fun disablePinLock()
+
     // Dados
     suspend fun exportData(file: File): Boolean
     suspend fun importData(file: File): Boolean

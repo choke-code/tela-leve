@@ -94,6 +94,7 @@ import com.screentime.core.ui.component.EmptyState
 import com.screentime.core.ui.component.LeveHeader
 import com.screentime.core.ui.component.LoadingIndicator
 import com.screentime.core.ui.component.NoticeCard
+import com.screentime.core.ui.component.PinGuardHost
 import com.screentime.core.ui.component.StatusPill
 import com.screentime.core.ui.component.TonalIcon
 import com.screentime.feature.sites.service.DnsVpnService
@@ -112,6 +113,7 @@ fun SitesScreen(
     val vpnError by DnsVpnService.lastError.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val existingDomains by viewModel.existingDomains.collectAsStateWithLifecycle()
+    val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showPresetPicker by remember { mutableStateOf(false) }
@@ -178,14 +180,15 @@ fun SitesScreen(
     fun setSelectedEnabled(enabled: Boolean) {
         val domains = selectedDomains.toList()
         if (domains.isEmpty()) return
-        viewModel.setSitesEnabled(domains, enabled)
-        banner = when {
-            domains.size > 1 && enabled -> "${domains.size} sites ativados"
-            domains.size > 1 -> "${domains.size} sites desativados"
-            enabled -> "Site ativado"
-            else -> "Site desativado"
+        viewModel.setSitesEnabled(domains, enabled) {
+            banner = when {
+                domains.size > 1 && enabled -> "${domains.size} sites ativados"
+                domains.size > 1 -> "${domains.size} sites desativados"
+                enabled -> "Site ativado"
+                else -> "Site desativado"
+            }
+            exitSelection()
         }
-        exitSelection()
     }
 
     val allSelected = sitesWithData.isNotEmpty() &&
@@ -332,8 +335,9 @@ fun SitesScreen(
                                     if (enabled) {
                                         requestVpn()
                                     } else {
-                                        DnsVpnService.disable(context)
-                                        banner = "Filtro de sites desligado"
+                                        viewModel.disableDnsFilter {
+                                            banner = "Filtro de sites desligado"
+                                        }
                                     }
                                 }
                             )
@@ -359,8 +363,9 @@ fun SitesScreen(
                             tint = MaterialTheme.colorScheme.tertiary,
                             actionText = "Desligar filtro",
                             onAction = {
-                                DnsVpnService.disable(context)
-                                banner = "Filtro de sites desligado"
+                                viewModel.disableDnsFilter {
+                                    banner = "Filtro de sites desligado"
+                                }
                             }
                         )
                     } else if (privateDnsStrict) {
@@ -706,10 +711,12 @@ fun SitesScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.removeSites(selectedDomains.toList())
-                        banner = if (count == 1) "Site removido" else "$count sites removidos"
+                        val domains = selectedDomains.toList()
                         showRemoveConfirm = false
-                        exitSelection()
+                        viewModel.removeSites(domains) {
+                            banner = if (count == 1) "Site removido" else "$count sites removidos"
+                            exitSelection()
+                        }
                     },
                     shape = CircleShape
                 ) { Text("Remover") }
@@ -762,6 +769,14 @@ fun SitesScreen(
             }
         )
     }
+
+    PinGuardHost(
+        title = pinRequest?.title,
+        message = pinRequest?.message,
+        onSubmitPin = { pin -> viewModel.submitPin(pin) },
+        onDeviceCredentialConfirmed = { viewModel.submitDeviceCredential() },
+        onCancel = { viewModel.cancelPinRequest() }
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

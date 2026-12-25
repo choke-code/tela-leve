@@ -1,19 +1,27 @@
 package com.screentime.core.data
 
 import android.content.Context
+import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.screentime.core.common.Constants
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -34,6 +42,17 @@ class SettingsRepositoryImpl @Inject constructor(
         val SITE_NOTIFICATIONS = booleanPreferencesKey("site_notifications")
         val MONITORING_ENABLED = booleanPreferencesKey("monitoring_enabled")
         val FIRST_RUN_COMPLETE = booleanPreferencesKey("first_run_complete")
+        val PIN_LOCK_ENABLED = booleanPreferencesKey("pin_lock_enabled")
+        val PIN_HASH = stringPreferencesKey("pin_hash")
+        val PIN_SALT = stringPreferencesKey("pin_salt")
+    }
+
+    private companion object {
+        const val PIN_MIN_LENGTH = 4
+        const val PIN_MAX_LENGTH = 6
+        const val PIN_ITERATIONS = 12_000
+        const val PIN_KEY_BITS = 256
+        const val PIN_SALT_BYTES = 16
     }
 
     private val dataStore = context.settingsDataStore
@@ -102,6 +121,64 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setFirstRunComplete() {
         dataStore.edit { it[Keys.FIRST_RUN_COMPLETE] = true }
+    }
+
+    override val pinLockEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        (prefs[Keys.PIN_LOCK_ENABLED] ?: false) &&
+            !prefs[Keys.PIN_HASH].isNullOrBlank() &&
+            !prefs[Keys.PIN_SALT].isNullOrBlank()
+    }
+
+    override suspend fun hasPin(): Boolean {
+        val prefs = dataStore.data.first()
+        return !prefs[Keys.PIN_HASH].isNullOrBlank() && !prefs[Keys.PIN_SALT].isNullOrBlank()
+    }
+
+    override suspend fun setPin(pin: String): Boolean = withContext(Dispatchers.Default) {
+        if (!isValidPin(pin)) return@withContext false
+        runCatching {
+            val salt = ByteArray(PIN_SALT_BYTES).also { SecureRandom().nextBytes(it) }
+            val hash = hashPin(pin, salt)
+            dataStore.edit { prefs ->
+                prefs[Keys.PIN_SALT] = Base64.encodeToString(salt, Base64.NO_WRAP)
+                prefs[Keys.PIN_HASH] = Base64.encodeToString(hash, Base64.NO_WRAP)
+                prefs[Keys.PIN_LOCK_ENABLED] = true
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    override suspend fun verifyPin(pin: String): Boolean = withContext(Dispatchers.Default) {
+        if (!isValidPin(pin)) return@withContext false
+        val prefs = dataStore.data.first()
+        val saltB64 = prefs[Keys.PIN_SALT] ?: return@withContext false
+        val hashB64 = prefs[Keys.PIN_HASH] ?: return@withContext false
+        runCatching {
+            val salt = Base64.decode(saltB64, Base64.NO_WRAP)
+            val expected = Base64.decode(hashB64, Base64.NO_WRAP)
+            val actual = hashPin(pin, salt)
+            MessageDigest.isEqual(expected, actual)
+        }.getOrDefault(false)
+    }
+
+    override suspend fun disablePinLock() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.PIN_LOCK_ENABLED)
+            prefs.remove(Keys.PIN_HASH)
+            prefs.remove(Keys.PIN_SALT)
+        }
+    }
+
+    private fun isValidPin(pin: String): Boolean =
+        pin.length in PIN_MIN_LENGTH..PIN_MAX_LENGTH && pin.all { it.isDigit() }
+
+    private fun hashPin(pin: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, PIN_ITERATIONS, PIN_KEY_BITS)
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
     }
 
     override suspend fun exportData(file: File): Boolean = runCatching {

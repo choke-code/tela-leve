@@ -5,9 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.screentime.core.common.Constants
 import com.screentime.core.common.getTodayEndMillis
 import com.screentime.core.common.getTodayStartMillis
+import com.screentime.core.data.AppLockManager
+import com.screentime.core.data.PinGuard
+import com.screentime.core.data.PinRequest
 import com.screentime.core.domain.model.BlockedSite
 import com.screentime.core.domain.model.SiteSchedule
 import com.screentime.core.domain.repository.SiteRepository
+import com.screentime.feature.sites.service.DnsVpnService
 import com.screentime.feature.sites.ui.SitePresets
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -25,8 +29,16 @@ import javax.inject.Inject
 @HiltViewModel
 class SitesViewModel @Inject constructor(
     private val siteRepository: SiteRepository,
+    private val appLockManager: AppLockManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
+
+    private val pinGuard = PinGuard(appLockManager)
+    val pinRequest: StateFlow<PinRequest?> = pinGuard.request
+
+    suspend fun submitPin(pin: String): Boolean = pinGuard.verifyPin(pin)
+    suspend fun submitDeviceCredential() = pinGuard.confirmWithDeviceCredential()
+    fun cancelPinRequest() = pinGuard.cancel()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
@@ -172,22 +184,51 @@ class SitesViewModel @Inject constructor(
         }
     }
 
-    fun removeSite(domain: String) {
+    fun removeSite(domain: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            siteRepository.deleteSite(domain)
-            refreshDns()
+            pinGuard.runOrRequest(
+                title = "Remover site",
+                message = "Confirme para remover $domain da lista de bloqueio."
+            ) {
+                viewModelScope.launch {
+                    siteRepository.deleteSite(domain)
+                    refreshDns()
+                    onDone()
+                }
+            }
         }
     }
 
-    fun removeSites(domains: List<String>) {
+    fun removeSites(domains: List<String>, onDone: () -> Unit = {}) {
         if (domains.isEmpty()) return
         viewModelScope.launch {
-            domains.forEach { siteRepository.deleteSite(it) }
-            refreshDns()
+            pinGuard.runOrRequest(
+                title = if (domains.size == 1) "Remover site" else "Remover ${domains.size} sites",
+                message = "Confirme para remover ${if (domains.size == 1) domains.first() else "esses sites"} da lista de bloqueio."
+            ) {
+                viewModelScope.launch {
+                    domains.forEach { siteRepository.deleteSite(it) }
+                    refreshDns()
+                    onDone()
+                }
+            }
         }
     }
 
     fun toggleSiteEnabled(domain: String, enabled: Boolean) {
+        if (enabled) {
+            applyToggleSiteEnabled(domain, true)
+        } else {
+            viewModelScope.launch {
+                pinGuard.runOrRequest(
+                    title = "Desativar site",
+                    message = "Confirme para desativar o bloqueio de $domain."
+                ) { applyToggleSiteEnabled(domain, false) }
+            }
+        }
+    }
+
+    private fun applyToggleSiteEnabled(domain: String, enabled: Boolean) {
         viewModelScope.launch {
             siteRepository.getSite(domain).first()?.let { site ->
                 siteRepository.upsertSite(site.copy(isEnabled = enabled, updatedAt = System.currentTimeMillis()))
@@ -196,8 +237,21 @@ class SitesViewModel @Inject constructor(
         }
     }
 
-    fun setSitesEnabled(domains: List<String>, enabled: Boolean) {
+    fun setSitesEnabled(domains: List<String>, enabled: Boolean, onDone: () -> Unit = {}) {
         if (domains.isEmpty()) return
+        if (enabled) {
+            applySetSitesEnabled(domains, true, onDone)
+        } else {
+            viewModelScope.launch {
+                pinGuard.runOrRequest(
+                    title = if (domains.size == 1) "Desativar site" else "Desativar ${domains.size} sites",
+                    message = "Confirme para desativar ${if (domains.size == 1) "o bloqueio de ${domains.first()}" else "esses sites"}."
+                ) { applySetSitesEnabled(domains, false, onDone) }
+            }
+        }
+    }
+
+    private fun applySetSitesEnabled(domains: List<String>, enabled: Boolean, onDone: () -> Unit) {
         viewModelScope.launch {
             domains.forEach { domain ->
                 siteRepository.getSite(domain).first()?.let { site ->
@@ -207,6 +261,20 @@ class SitesViewModel @Inject constructor(
                 }
             }
             refreshDns()
+            onDone()
+        }
+    }
+
+    /** Desliga o filtro por DNS (VPN local) depois de pedir o PIN, se ativo. */
+    fun disableDnsFilter(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Desligar filtro de sites",
+                message = "Confirme para desligar o filtro por DNS. O bloqueio por acessibilidade continua ativo."
+            ) {
+                DnsVpnService.disable(context)
+                onDone()
+            }
         }
     }
 
