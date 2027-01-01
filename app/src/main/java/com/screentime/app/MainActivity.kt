@@ -59,6 +59,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.screentime.core.common.Constants
+import com.screentime.core.common.SleepConfirmationNotifier
 import com.screentime.core.common.formatDateTime
 import com.screentime.core.common.isAnyVpnActive
 import com.screentime.core.common.isPrivateDnsStrict
@@ -69,6 +70,7 @@ import com.screentime.feature.apps.ui.AppsScreen
 import com.screentime.feature.apps.ui.GoalCreateScreen
 import com.screentime.feature.apps.ui.GoalsScreen
 import com.screentime.feature.apps.ui.HomeScreen
+import com.screentime.feature.apps.ui.SleepScreen
 import com.screentime.feature.apps.ui.WeeklyScheduleScreen
 import com.screentime.feature.blocking.service.AppMonitorService
 import com.screentime.feature.settings.ui.SettingsScreen
@@ -87,6 +89,9 @@ class MainActivity : ComponentActivity() {
 
     private val mainViewModel: MainViewModel by viewModels()
 
+    /** Pedido para abrir a tela de Sono (toque na notificacao de confirmacao). */
+    private var openSleepRequest by mutableStateOf(false)
+
     companion object {
         const val TAG = "TelaLeve/Main"
     }
@@ -94,8 +99,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        openSleepRequest = intent
+            ?.getBooleanExtra(SleepConfirmationNotifier.EXTRA_OPEN_SLEEP, false) == true
         Log.d(TAG, "onCreate - Hilt ok: ${::settingsRepository.isInitialized}")
         setContent { SafeContent() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(SleepConfirmationNotifier.EXTRA_OPEN_SLEEP, false)) {
+            openSleepRequest = true
+        }
     }
 
     @Composable
@@ -152,7 +167,11 @@ class MainActivity : ComponentActivity() {
                         onSkip = { mainViewModel.completeSleepSetup(sleepEnabled = false) }
                     )
                 } else {
-                    AppNavHost(mainViewModel = mainViewModel)
+                    AppNavHost(
+                        mainViewModel = mainViewModel,
+                        openSleepRequest = openSleepRequest,
+                        onOpenSleepHandled = { openSleepRequest = false }
+                    )
                 }
             }
         }
@@ -262,11 +281,22 @@ private val topLevelRoutes = mainNavItems.map { it.route }.toSet()
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AppNavHost(mainViewModel: MainViewModel) {
+fun AppNavHost(
+    mainViewModel: MainViewModel,
+    openSleepRequest: Boolean = false,
+    onOpenSleepHandled: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val allPermissionsGranted by mainViewModel.allCriticalPermissionsGranted.collectAsStateWithLifecycle()
     val monitoringEnabled by mainViewModel.monitoringEnabled.collectAsStateWithLifecycle()
     val isFirstRun by mainViewModel.isFirstRun.collectAsStateWithLifecycle()
+
+    LaunchedEffect(openSleepRequest) {
+        if (openSleepRequest) {
+            navController.navigate("sleep") { launchSingleTop = true }
+            onOpenSleepHandled()
+        }
+    }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -333,8 +363,12 @@ fun AppNavHost(mainViewModel: MainViewModel) {
                     onOpenApps = { navController.navigate("apps") },
                     onOpenSites = { navController.navigate("sites") },
                     onOpenStatistics = { navController.navigate("statistics") },
-                    onOpenSettings = { navController.navigate("settings") }
+                    onOpenSettings = { navController.navigate("settings") },
+                    onOpenSleep = { navController.navigate("sleep") }
                 )
+            }
+            composable("sleep") {
+                SleepScreen(navController = navController)
             }
             composable("apps") {
                 AppsScreen(navController = navController)

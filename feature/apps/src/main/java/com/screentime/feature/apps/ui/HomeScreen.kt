@@ -71,6 +71,7 @@ fun HomeScreen(
     onOpenSites: () -> Unit,
     onOpenStatistics: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSleep: () -> Unit = {},
     homeViewModel: HomeViewModel = hiltViewModel()
 ) {
     val appsWithLimits by homeViewModel.appsWithLimits.collectAsStateWithLifecycle()
@@ -150,6 +151,10 @@ fun HomeScreen(
                     } else {
                         GoalsEntryCard(onClick = { navController.navigate("goals") })
                     }
+                }
+
+                item {
+                    SleepEntryCard(onClick = onOpenSleep)
                 }
 
                 if (!allPermissionsGranted) {

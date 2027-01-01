@@ -26,7 +26,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
 import com.screentime.core.common.Constants
+import com.screentime.core.common.SleepConfirmationNotifier
 import com.screentime.core.common.SleepRoutineSchedule
+import com.screentime.core.common.SleepTracker
 import com.screentime.core.common.SleepWindow
 import com.screentime.core.common.getTodayStartMillis
 import com.screentime.core.common.isMonitorAccessibilityEnabled
@@ -270,8 +272,17 @@ class AppMonitorService : AccessibilityService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_ON -> screenOn.value = true
-                Intent.ACTION_SCREEN_OFF -> screenOn.value = false
+                Intent.ACTION_SCREEN_ON -> {
+                    screenOn.value = true
+                    val now = System.currentTimeMillis()
+                    if (SleepTracker.onScreenOn(this@AppMonitorService, now)) {
+                        Log.i(TAG, "Sono detectado automaticamente (30 min sem tela no horario de dormir)")
+                    }
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    SleepTracker.onScreenOff(this@AppMonitorService, System.currentTimeMillis())
+                    screenOn.value = false
+                }
             }
         }
     }
@@ -321,6 +332,9 @@ class AppMonitorService : AccessibilityService() {
     private fun registerScreenReceiver() {
         val power = getSystemService(PowerManager::class.java)
         screenOn.value = power?.isInteractive ?: true
+        if (!screenOn.value) {
+            SleepTracker.onScreenOffIfMissing(this, System.currentTimeMillis())
+        }
         runCatching {
             ContextCompat.registerReceiver(
                 this,
@@ -641,6 +655,7 @@ class AppMonitorService : AccessibilityService() {
                 if (events != null) processUsageEvents(events, now)
                 checkpointSession(now)
                 checkSleepRoutine(now)
+                checkSleepTracker(now)
                 sampleSelfUsage(now)
                 if (now - siteRulesLoadedAt > SITE_RULES_MAX_AGE_MS) rebuildSiteRules()
                 persistState()
@@ -995,6 +1010,18 @@ class AppMonitorService : AccessibilityService() {
     private fun isAllowedAppLaunchGrace(now: Long): Boolean =
         now < LockOverlayActivity.allowedAppLaunchUntil
 
+    /**
+     * Encerra a noite no horario de acordar e, 30 min depois, avisa uma unica
+     * vez para o usuario confirmar se acordou na hora certa (+1 ponto).
+     */
+    private fun checkSleepTracker(now: Long) {
+        SleepTracker.tick(this, now)
+        val due = SleepTracker.nextConfirmationToNotify(this, now) ?: return
+        if (SleepConfirmationNotifier.notifyDue(this, due)) {
+            SleepTracker.markConfirmationNotified(this, due.nightKey, now)
+        }
+    }
+
     private fun showSleepOverlay(window: SleepWindow, pkg: String?, force: Boolean = false) {
         val now = System.currentTimeMillis()
         // Enquanto o relogio/telefone esta abrindo, nao reabre o overlay por
@@ -1071,6 +1098,7 @@ class AppMonitorService : AccessibilityService() {
                 description = "Avisos quando um app atinge o limite diario"
             }
             manager.createNotificationChannel(limits)
+            SleepConfirmationNotifier.ensureChannel(this)
             // Canais do antigo foreground service: nao existem mais.
             runCatching { manager.deleteNotificationChannel("app_monitor_v2") }
             runCatching { manager.deleteNotificationChannel("app_monitor") }

@@ -321,6 +321,13 @@ fun SettingsScreen(
                             onClick = { showWakeBlockDialog = true }
                         )
                     }
+                    GroupDivider()
+                    SettingsItem(
+                        title = "Calculadora e registro de sono",
+                        subtitle = "Horário para dormir, Estou dormindo e pontos",
+                        icon = Icons.Filled.Bedtime,
+                        onClick = { navController.navigate("sleep") }
+                    )
                 }
             }
             if (sleepError != null) {

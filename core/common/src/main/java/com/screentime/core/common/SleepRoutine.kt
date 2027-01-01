@@ -80,6 +80,22 @@ object SleepRoutineSchedule {
         return Constants.SLEEP_WIND_DOWN_MINUTES + sleepDuration + wakeBlock < 1440
     }
 
+    /** Proximo horario de acordar depois de agora (hoje ou amanha). */
+    fun nextWakeAt(nowMillis: Long, wakeTimeMinutes: Int): Long {
+        val wake = wakeTimeMinutes.mod(1440)
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, wake / 60)
+            set(Calendar.MINUTE, wake % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (cal.timeInMillis <= nowMillis) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
+
     fun evaluate(nowMillis: Long, config: SleepRoutineConfig): SleepWindow? {
         if (!config.enabled) return null
         val sleep = config.sleepTimeMinutes.mod(1440)

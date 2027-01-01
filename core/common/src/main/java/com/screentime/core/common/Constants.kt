@@ -26,6 +26,12 @@ object Constants {
     const val DEFAULT_WAKE_TIME_MINUTES = 7 * 60 // 07:00
     const val DEFAULT_WAKE_BLOCK_MINUTES = 20
 
+    /** Detecta o sono sozinho depois de 30 min com a tela apagada no horario de dormir. */
+    const val SLEEP_AUTO_DETECT_MINUTES = 30
+
+    /** Depois de 30 min do horario de acordar, pergunta se acordou na hora certa. */
+    const val SLEEP_CONFIRM_DELAY_MINUTES = 30
+
     /** Quantos dias de historico do sistema sao importados para o banco local. */
     const val HISTORY_IMPORT_DAYS = 30
     

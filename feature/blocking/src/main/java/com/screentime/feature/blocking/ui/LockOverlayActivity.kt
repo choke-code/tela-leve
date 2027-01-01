@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.WbSunny
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.screentime.core.common.SleepPhase
 import com.screentime.core.common.SleepRoutineSchedule
+import com.screentime.core.common.SleepTracker
 import com.screentime.core.common.createDeviceCredentialIntent
 import com.screentime.core.common.formatTimeOfDay
 import com.screentime.core.common.isDeviceSecure
@@ -420,6 +422,11 @@ private fun SleepLockOverlayContent(
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showButtons by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var sleepRefresh by remember { mutableStateOf(0) }
+    val activeSession = remember(now, sleepRefresh) {
+        runCatching { SleepTracker.activeSession(context, now) }.getOrNull()
+    }
 
     val entrance by animateFloatAsState(
         targetValue = if (showButtons) 1f else 0.92f,
@@ -577,6 +584,63 @@ private fun SleepLockOverlayContent(
                 )
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (phase != SleepPhase.MORNING && activeSession == null) {
+                        Button(
+                            onClick = {
+                                val started = SleepTracker.startManual(
+                                    context,
+                                    System.currentTimeMillis()
+                                )
+                                if (started) sleepRefresh++
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            shape = MaterialShapes.Pill.toShape(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Halo,
+                                contentColor = Ink
+                            )
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Bedtime,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Estou dormindo",
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    fontSize = 16.sp
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    } else if (phase != SleepPhase.MORNING && activeSession != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = Halo,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Sono iniciado às ${activeSession.startedAt.formatTimeOfDay()}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Halo
+                            )
+                        }
+                    }
                     Button(
                         onClick = onOpenClock,
                         modifier = Modifier
@@ -584,8 +648,12 @@ private fun SleepLockOverlayContent(
                             .height(56.dp),
                         shape = MaterialShapes.Pill.toShape(),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Halo,
-                            contentColor = Ink
+                            containerColor = if (phase == SleepPhase.MORNING) {
+                                Halo
+                            } else {
+                                Color.White.copy(alpha = 0.12f)
+                            },
+                            contentColor = if (phase == SleepPhase.MORNING) Ink else SoftWhite
                         )
                     ) {
                         Row(

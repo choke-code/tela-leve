@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.screentime.core.common.Constants
+import com.screentime.core.common.SleepTracker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -340,6 +341,7 @@ class SettingsRepositoryImpl @Inject constructor(
             wakeTimeMinutes = Constants.DEFAULT_WAKE_TIME_MINUTES,
             wakeBlockMinutes = Constants.DEFAULT_WAKE_BLOCK_MINUTES
         )
+        runCatching { SleepTracker.clearAll(context) }
         true
     }.getOrDefault(false)
 }
