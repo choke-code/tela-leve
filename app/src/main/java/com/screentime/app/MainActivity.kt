@@ -7,8 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,6 +107,8 @@ class MainActivity : ComponentActivity() {
         val themeMode by settingsRepository.themeMode
             .collectAsStateWithLifecycle(initialValue = Constants.ThemeMode.SYSTEM)
         val isFirstRun by mainViewModel.isFirstRun.collectAsStateWithLifecycle()
+        val sleepSetupState by mainViewModel.sleepRoutineConfigured.collectAsStateWithLifecycle()
+        val sleepSetupDone = sleepSetupState
         val allPermissionsGranted by mainViewModel.allCriticalPermissionsGranted.collectAsStateWithLifecycle()
         val monitoringEnabled by mainViewModel.monitoringEnabled.collectAsStateWithLifecycle()
 
@@ -128,7 +132,24 @@ class MainActivity : ComponentActivity() {
                 } else if (isFirstRun) {
                     OnboardingScreen(
                         viewModel = mainViewModel,
-                        onComplete = { mainViewModel.completeFirstRun() }
+                        onComplete = {}
+                    )
+                } else if (sleepSetupDone == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                } else if (!sleepSetupDone) {
+                    SleepRoutineOnboardingScreen(
+                        onActivate = { sleepMinutes, wakeMinutes ->
+                            mainViewModel.completeSleepSetup(
+                                sleepEnabled = true,
+                                sleepMinutes = sleepMinutes,
+                                wakeMinutes = wakeMinutes
+                            )
+                        },
+                        onSkip = { mainViewModel.completeSleepSetup(sleepEnabled = false) }
                     )
                 } else {
                     AppNavHost(mainViewModel = mainViewModel)

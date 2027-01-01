@@ -45,6 +45,11 @@ class SettingsRepositoryImpl @Inject constructor(
         val PIN_LOCK_ENABLED = booleanPreferencesKey("pin_lock_enabled")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
+        val SLEEP_ROUTINE_CONFIGURED = booleanPreferencesKey("sleep_routine_configured")
+        val SLEEP_ROUTINE_ENABLED = booleanPreferencesKey("sleep_routine_enabled")
+        val SLEEP_TIME_MINUTES = intPreferencesKey("sleep_time_minutes")
+        val WAKE_TIME_MINUTES = intPreferencesKey("wake_time_minutes")
+        val WAKE_BLOCK_MINUTES = intPreferencesKey("wake_block_minutes")
     }
 
     private companion object {
@@ -169,6 +174,100 @@ class SettingsRepositoryImpl @Inject constructor(
         }
     }
 
+    override val sleepRoutineConfigured: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[Keys.SLEEP_ROUTINE_CONFIGURED] ?: false
+    }
+
+    override suspend fun setSleepRoutineConfigured() {
+        dataStore.edit { it[Keys.SLEEP_ROUTINE_CONFIGURED] = true }
+    }
+
+    override val sleepRoutineEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[Keys.SLEEP_ROUTINE_ENABLED] ?: false
+    }
+
+    override val sleepTimeMinutes: Flow<Int> = dataStore.data.map { prefs ->
+        normalizeTimeMinutes(prefs[Keys.SLEEP_TIME_MINUTES] ?: Constants.DEFAULT_SLEEP_TIME_MINUTES)
+    }
+
+    override val wakeTimeMinutes: Flow<Int> = dataStore.data.map { prefs ->
+        normalizeTimeMinutes(prefs[Keys.WAKE_TIME_MINUTES] ?: Constants.DEFAULT_WAKE_TIME_MINUTES)
+    }
+
+    override val wakeBlockMinutes: Flow<Int> = dataStore.data.map { prefs ->
+        (prefs[Keys.WAKE_BLOCK_MINUTES] ?: Constants.DEFAULT_WAKE_BLOCK_MINUTES).coerceIn(5, 60)
+    }
+
+    override suspend fun setSleepRoutineEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.SLEEP_ROUTINE_ENABLED] = enabled }
+        mirrorSleepSettings(enabled = enabled)
+    }
+
+    override suspend fun setSleepTimeMinutes(minutes: Int) {
+        val value = normalizeTimeMinutes(minutes)
+        dataStore.edit { it[Keys.SLEEP_TIME_MINUTES] = value }
+        mirrorSleepSettings(sleepTimeMinutes = value)
+    }
+
+    override suspend fun setWakeTimeMinutes(minutes: Int) {
+        val value = normalizeTimeMinutes(minutes)
+        dataStore.edit { it[Keys.WAKE_TIME_MINUTES] = value }
+        mirrorSleepSettings(wakeTimeMinutes = value)
+    }
+
+    override suspend fun setWakeBlockMinutes(minutes: Int) {
+        val value = minutes.coerceIn(5, 60)
+        dataStore.edit { it[Keys.WAKE_BLOCK_MINUTES] = value }
+        mirrorSleepSettings(wakeBlockMinutes = value)
+    }
+
+    override suspend fun setSleepRoutine(
+        enabled: Boolean,
+        sleepTimeMinutes: Int,
+        wakeTimeMinutes: Int,
+        wakeBlockMinutes: Int
+    ) {
+        val sleep = normalizeTimeMinutes(sleepTimeMinutes)
+        val wake = normalizeTimeMinutes(wakeTimeMinutes)
+        val wakeBlock = wakeBlockMinutes.coerceIn(5, 60)
+        dataStore.edit { prefs ->
+            prefs[Keys.SLEEP_ROUTINE_ENABLED] = enabled
+            prefs[Keys.SLEEP_TIME_MINUTES] = sleep
+            prefs[Keys.WAKE_TIME_MINUTES] = wake
+            prefs[Keys.WAKE_BLOCK_MINUTES] = wakeBlock
+        }
+        mirrorSleepSettings(
+            enabled = enabled,
+            sleepTimeMinutes = sleep,
+            wakeTimeMinutes = wake,
+            wakeBlockMinutes = wakeBlock
+        )
+    }
+
+    /**
+     * O servico de bloqueio e o overlay leem SharedPreferences de forma direta
+     * (sem coroutine), entao espelhamos os horarios aqui. Qualquer mudanca
+     * tambem limpa o "desbloquear por hoje".
+     */
+    private fun mirrorSleepSettings(
+        enabled: Boolean? = null,
+        sleepTimeMinutes: Int? = null,
+        wakeTimeMinutes: Int? = null,
+        wakeBlockMinutes: Int? = null
+    ) {
+        val editor = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(Constants.KEY_SLEEP_BYPASS_WINDOW_START)
+        if (enabled != null) editor.putBoolean(Constants.KEY_SLEEP_ROUTINE_ENABLED, enabled)
+        if (sleepTimeMinutes != null) editor.putInt(Constants.KEY_SLEEP_TIME_MINUTES, sleepTimeMinutes)
+        if (wakeTimeMinutes != null) editor.putInt(Constants.KEY_WAKE_TIME_MINUTES, wakeTimeMinutes)
+        if (wakeBlockMinutes != null) editor.putInt(Constants.KEY_WAKE_BLOCK_MINUTES, wakeBlockMinutes)
+        editor.apply()
+    }
+
+    private fun normalizeTimeMinutes(minutes: Int): Int =
+        ((minutes % 1440) + 1440) % 1440
+
     private fun isValidPin(pin: String): Boolean =
         pin.length in PIN_MIN_LENGTH..PIN_MAX_LENGTH && pin.all { it.isDigit() }
 
@@ -191,6 +290,11 @@ class SettingsRepositoryImpl @Inject constructor(
             put("site_notifications", prefs[Keys.SITE_NOTIFICATIONS] ?: true)
             put("monitoring_enabled", prefs[Keys.MONITORING_ENABLED] ?: true)
             put("first_run_complete", prefs[Keys.FIRST_RUN_COMPLETE] ?: false)
+            put("sleep_routine_configured", prefs[Keys.SLEEP_ROUTINE_CONFIGURED] ?: false)
+            put("sleep_routine_enabled", prefs[Keys.SLEEP_ROUTINE_ENABLED] ?: false)
+            put("sleep_time_minutes", prefs[Keys.SLEEP_TIME_MINUTES] ?: Constants.DEFAULT_SLEEP_TIME_MINUTES)
+            put("wake_time_minutes", prefs[Keys.WAKE_TIME_MINUTES] ?: Constants.DEFAULT_WAKE_TIME_MINUTES)
+            put("wake_block_minutes", prefs[Keys.WAKE_BLOCK_MINUTES] ?: Constants.DEFAULT_WAKE_BLOCK_MINUTES)
         }
         file.parentFile?.mkdirs()
         file.writeText(json.toString(2))
@@ -207,12 +311,35 @@ class SettingsRepositoryImpl @Inject constructor(
             if (json.has("site_notifications")) prefs[Keys.SITE_NOTIFICATIONS] = json.getBoolean("site_notifications")
             if (json.has("monitoring_enabled")) prefs[Keys.MONITORING_ENABLED] = json.getBoolean("monitoring_enabled")
             if (json.has("first_run_complete")) prefs[Keys.FIRST_RUN_COMPLETE] = json.getBoolean("first_run_complete")
+            if (json.has("sleep_routine_configured")) prefs[Keys.SLEEP_ROUTINE_CONFIGURED] = json.getBoolean("sleep_routine_configured")
+            if (json.has("sleep_routine_enabled")) prefs[Keys.SLEEP_ROUTINE_ENABLED] = json.getBoolean("sleep_routine_enabled")
+            if (json.has("sleep_time_minutes")) prefs[Keys.SLEEP_TIME_MINUTES] = json.getInt("sleep_time_minutes")
+            if (json.has("wake_time_minutes")) prefs[Keys.WAKE_TIME_MINUTES] = json.getInt("wake_time_minutes")
+            if (json.has("wake_block_minutes")) prefs[Keys.WAKE_BLOCK_MINUTES] = json.getInt("wake_block_minutes")
         }
+        val prefs = dataStore.data.first()
+        mirrorSleepSettings(
+            enabled = prefs[Keys.SLEEP_ROUTINE_ENABLED] ?: false,
+            sleepTimeMinutes = normalizeTimeMinutes(
+                prefs[Keys.SLEEP_TIME_MINUTES] ?: Constants.DEFAULT_SLEEP_TIME_MINUTES
+            ),
+            wakeTimeMinutes = normalizeTimeMinutes(
+                prefs[Keys.WAKE_TIME_MINUTES] ?: Constants.DEFAULT_WAKE_TIME_MINUTES
+            ),
+            wakeBlockMinutes = (prefs[Keys.WAKE_BLOCK_MINUTES] ?: Constants.DEFAULT_WAKE_BLOCK_MINUTES)
+                .coerceIn(5, 60)
+        )
         true
     }.getOrDefault(false)
 
     override suspend fun clearAllData(): Boolean = runCatching {
         dataStore.edit { it.clear() }
+        mirrorSleepSettings(
+            enabled = false,
+            sleepTimeMinutes = Constants.DEFAULT_SLEEP_TIME_MINUTES,
+            wakeTimeMinutes = Constants.DEFAULT_WAKE_TIME_MINUTES,
+            wakeBlockMinutes = Constants.DEFAULT_WAKE_BLOCK_MINUTES
+        )
         true
     }.getOrDefault(false)
 }

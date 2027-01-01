@@ -13,6 +13,19 @@ object Constants {
     const val KEY_HISTORY_IMPORT_DAY = "history_import_day"
     const val KEY_HISTORY_IMPORT_TODAY = "history_import_today_ms"
 
+    // Rotina de sono (espelhado em SharedPreferences para o servico de bloqueio)
+    const val KEY_SLEEP_ROUTINE_ENABLED = "sleep_routine_enabled"
+    const val KEY_SLEEP_TIME_MINUTES = "sleep_time_minutes"
+    const val KEY_WAKE_TIME_MINUTES = "wake_time_minutes"
+    const val KEY_WAKE_BLOCK_MINUTES = "wake_block_minutes"
+    const val KEY_SLEEP_BYPASS_WINDOW_START = "sleep_bypass_window_start"
+
+    /** Bloqueio comeca 30 min antes de dormir. */
+    const val SLEEP_WIND_DOWN_MINUTES = 30
+    const val DEFAULT_SLEEP_TIME_MINUTES = 22 * 60 + 30 // 22:30
+    const val DEFAULT_WAKE_TIME_MINUTES = 7 * 60 // 07:00
+    const val DEFAULT_WAKE_BLOCK_MINUTES = 20
+
     /** Quantos dias de historico do sistema sao importados para o banco local. */
     const val HISTORY_IMPORT_DAYS = 30
     

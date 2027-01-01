@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BedtimeOff
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TimerOff
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -70,6 +72,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.screentime.core.common.Constants
 import com.screentime.core.common.SelfBatteryUsage
+import com.screentime.core.common.SleepRoutineSchedule
+import com.screentime.core.common.formatTimeOfDayMinutes
 import com.screentime.core.ui.component.GroupDivider
 import com.screentime.core.ui.component.LeveHeader
 import com.screentime.core.ui.component.NoticeCard
@@ -79,6 +83,7 @@ import com.screentime.core.ui.component.SettingsGroup
 import com.screentime.core.ui.component.SettingsItem
 import com.screentime.core.ui.component.StatusPill
 import com.screentime.core.ui.component.SwitchItem
+import com.screentime.core.ui.component.TimeOfDayPickerDialog
 import com.screentime.core.ui.component.TonalIcon
 import java.io.File
 import java.util.Locale
@@ -108,12 +113,20 @@ fun SettingsScreen(
     val pinLockEnabled by viewModel.pinLockEnabled.collectAsStateWithLifecycle()
     val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
     val showPinSetup by viewModel.showPinSetup.collectAsStateWithLifecycle()
+    val sleepRoutineEnabled by viewModel.sleepRoutineEnabled.collectAsStateWithLifecycle()
+    val sleepTimeMinutes by viewModel.sleepTimeMinutes.collectAsStateWithLifecycle()
+    val wakeTimeMinutes by viewModel.wakeTimeMinutes.collectAsStateWithLifecycle()
+    val wakeBlockMinutes by viewModel.wakeBlockMinutes.collectAsStateWithLifecycle()
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showResetHourDialog by remember { mutableStateOf(false) }
     var showGraceDialog by remember { mutableStateOf(false) }
+    var showSleepTimeDialog by remember { mutableStateOf(false) }
+    var showWakeTimeDialog by remember { mutableStateOf(false) }
+    var showWakeBlockDialog by remember { mutableStateOf(false) }
+    var sleepError by remember { mutableStateOf<String?>(null) }
 
     val colors = MaterialTheme.colorScheme
     val pendingCount = listOf(
@@ -265,6 +278,72 @@ fun SettingsScreen(
                         value = "$gracePeriodMinutes min",
                         icon = Icons.Filled.TimerOff,
                         onClick = { showGraceDialog = true }
+                    )
+                }
+            }
+
+            item { SectionLabel("Rotina de sono") }
+            item {
+                SettingsGroup {
+                    SwitchItem(
+                        title = "Rotina de sono",
+                        subtitle = "Bloqueia o celular antes de dormir e ao acordar",
+                        icon = Icons.Filled.Bedtime,
+                        checked = sleepRoutineEnabled,
+                        onCheckedChange = { enabled ->
+                            sleepError = null
+                            viewModel.setSleepRoutineEnabled(enabled)
+                        }
+                    )
+                    if (sleepRoutineEnabled) {
+                        GroupDivider()
+                        SettingsItem(
+                            title = "Dormir às",
+                            subtitle = "Bloqueio começa 30 min antes",
+                            value = formatTimeOfDayMinutes(sleepTimeMinutes),
+                            icon = Icons.Filled.Bedtime,
+                            onClick = { showSleepTimeDialog = true }
+                        )
+                        GroupDivider()
+                        SettingsItem(
+                            title = "Acordar às",
+                            subtitle = "Sugestão de sol ao acordar",
+                            value = formatTimeOfDayMinutes(wakeTimeMinutes),
+                            icon = Icons.Filled.WbSunny,
+                            onClick = { showWakeTimeDialog = true }
+                        )
+                        GroupDivider()
+                        SettingsItem(
+                            title = "Tempo de sol pela manhã",
+                            subtitle = "Bloqueio depois de acordar",
+                            value = "$wakeBlockMinutes min",
+                            icon = Icons.Filled.WbSunny,
+                            onClick = { showWakeBlockDialog = true }
+                        )
+                    }
+                }
+            }
+            if (sleepError != null) {
+                item {
+                    Text(
+                        text = sleepError.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.error,
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp)
+                    )
+                }
+            }
+            if (sleepRoutineEnabled) {
+                item {
+                    val blockStart = (sleepTimeMinutes - Constants.SLEEP_WIND_DOWN_MINUTES + 1440) % 1440
+                    val blockEnd = (wakeTimeMinutes + wakeBlockMinutes) % 1440
+                    Text(
+                        text = "Celular bloqueado das ${formatTimeOfDayMinutes(blockStart)} às " +
+                            "${formatTimeOfDayMinutes(blockEnd)}. Nesse período funcionam relógio, alarme, " +
+                            "ligações de emergência e notificações. Desativar ou mudar os horários pede PIN (se ativado).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.9f),
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp)
                     )
                 }
             }
@@ -580,6 +659,51 @@ fun SettingsScreen(
         )
     }
 
+    if (showSleepTimeDialog) {
+        TimeOfDayPickerDialog(
+            title = "Hora de dormir",
+            initialMinutes = sleepTimeMinutes,
+            onDismiss = { showSleepTimeDialog = false },
+            onConfirm = { minutes ->
+                showSleepTimeDialog = false
+                if (!SleepRoutineSchedule.isValidConfig(minutes, wakeTimeMinutes, wakeBlockMinutes)) {
+                    sleepError = "Escolha horários de dormir e acordar que deixem uma noite de descanso válida."
+                } else {
+                    sleepError = null
+                    viewModel.setSleepTimeMinutes(minutes)
+                }
+            }
+        )
+    }
+
+    if (showWakeTimeDialog) {
+        TimeOfDayPickerDialog(
+            title = "Hora de acordar",
+            initialMinutes = wakeTimeMinutes,
+            onDismiss = { showWakeTimeDialog = false },
+            onConfirm = { minutes ->
+                showWakeTimeDialog = false
+                if (!SleepRoutineSchedule.isValidConfig(sleepTimeMinutes, minutes, wakeBlockMinutes)) {
+                    sleepError = "Escolha horários de dormir e acordar que deixem uma noite de descanso válida."
+                } else {
+                    sleepError = null
+                    viewModel.setWakeTimeMinutes(minutes)
+                }
+            }
+        )
+    }
+
+    if (showWakeBlockDialog) {
+        WakeBlockDialog(
+            current = wakeBlockMinutes,
+            onDismiss = { showWakeBlockDialog = false },
+            onConfirm = { minutes ->
+                showWakeBlockDialog = false
+                viewModel.setWakeBlockMinutes(minutes)
+            }
+        )
+    }
+
     if (showPinSetup) {
         PinSetupDialog(
             title = if (pinLockEnabled) "Alterar PIN" else "Criar PIN",
@@ -846,6 +970,46 @@ private fun NumberPickerDialog(
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss, shape = MaterialShapes.Pill.toShape()) { Text("Cancelar") }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun WakeBlockDialog(
+    current: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    var selected by remember(current) { mutableStateOf(current.coerceIn(15, 30)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text("Tempo de sol pela manhã") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Por quanto tempo o celular fica bloqueado depois de acordar?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                listOf(15, 20, 30).forEach { minutes ->
+                    ThemeOption("$minutes min", selected == minutes) { selected = minutes }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selected) },
+                shape = MaterialShapes.Pill.toShape()
+            ) { Text("Salvar") }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = MaterialShapes.Pill.toShape()
+            ) { Text("Cancelar") }
         }
     )
 }

@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.screentime.core.common.Constants
 import com.screentime.core.common.SelfBatteryUsage
+import com.screentime.core.common.SleepRoutineSchedule
 import com.screentime.core.common.canDrawOverlays
 import com.screentime.core.common.isBatteryOptimizationIgnored
 import com.screentime.core.common.isMonitorAccessibilityEnabled
@@ -90,6 +91,19 @@ class SettingsViewModel @Inject constructor(
     
     private val _themeMode = MutableStateFlow(Constants.ThemeMode.SYSTEM)
     val themeMode: StateFlow<Constants.ThemeMode> = _themeMode
+
+    // Rotina de sono
+    private val _sleepRoutineEnabled = MutableStateFlow(false)
+    val sleepRoutineEnabled: StateFlow<Boolean> = _sleepRoutineEnabled
+
+    private val _sleepTimeMinutes = MutableStateFlow(Constants.DEFAULT_SLEEP_TIME_MINUTES)
+    val sleepTimeMinutes: StateFlow<Int> = _sleepTimeMinutes
+
+    private val _wakeTimeMinutes = MutableStateFlow(Constants.DEFAULT_WAKE_TIME_MINUTES)
+    val wakeTimeMinutes: StateFlow<Int> = _wakeTimeMinutes
+
+    private val _wakeBlockMinutes = MutableStateFlow(Constants.DEFAULT_WAKE_BLOCK_MINUTES)
+    val wakeBlockMinutes: StateFlow<Int> = _wakeBlockMinutes
     
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
@@ -119,6 +133,10 @@ class SettingsViewModel @Inject constructor(
             launch { settingsRepository.siteNotificationsEnabled.collect { _siteNotificationsEnabled.value = it } }
             launch { settingsRepository.themeMode.collect { _themeMode.value = it } }
             launch { settingsRepository.pinLockEnabled.collect { _pinLockEnabled.value = it } }
+            launch { settingsRepository.sleepRoutineEnabled.collect { _sleepRoutineEnabled.value = it } }
+            launch { settingsRepository.sleepTimeMinutes.collect { _sleepTimeMinutes.value = it } }
+            launch { settingsRepository.wakeTimeMinutes.collect { _wakeTimeMinutes.value = it } }
+            launch { settingsRepository.wakeBlockMinutes.collect { _wakeBlockMinutes.value = it } }
             _isLoading.value = false
         }
     }
@@ -218,6 +236,94 @@ class SettingsViewModel @Inject constructor(
     fun setThemeMode(mode: Constants.ThemeMode) {
         viewModelScope.launch {
             settingsRepository.setThemeMode(mode)
+        }
+    }
+
+    // Rotina de sono
+    private fun sleepTimesError(sleep: Int, wake: Int, wakeBlock: Int): String? =
+        if (!SleepRoutineSchedule.isValidConfig(sleep, wake, wakeBlock)) {
+            "Escolha horários de dormir e acordar que deixem uma noite de descanso válida."
+        } else null
+
+    fun setSleepRoutineEnabled(enabled: Boolean) {
+        if (enabled) {
+            val error = sleepTimesError(
+                _sleepTimeMinutes.value,
+                _wakeTimeMinutes.value,
+                _wakeBlockMinutes.value
+            )
+            if (error != null) {
+                _exportImportError.value = error
+                _exportImportSuccess.value = null
+                return
+            }
+            viewModelScope.launch {
+                settingsRepository.setSleepRoutineEnabled(true)
+                _exportImportSuccess.value = "Rotina de sono ativada."
+            }
+        } else {
+            viewModelScope.launch {
+                pinGuard.runOrRequest(
+                    title = "Desativar rotina de sono",
+                    message = "Confirme para desligar o bloqueio antes de dormir e ao acordar."
+                ) {
+                    viewModelScope.launch {
+                        settingsRepository.setSleepRoutineEnabled(false)
+                        _exportImportSuccess.value = "Rotina de sono desativada."
+                    }
+                }
+            }
+        }
+    }
+
+    fun setSleepTimeMinutes(minutes: Int) {
+        val error = sleepTimesError(minutes, _wakeTimeMinutes.value, _wakeBlockMinutes.value)
+        if (error != null) {
+            _exportImportError.value = error
+            _exportImportSuccess.value = null
+            return
+        }
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Alterar horário de dormir",
+                message = "Confirme para mudar o horário em que o celular começa a desacelerar."
+            ) {
+                viewModelScope.launch { settingsRepository.setSleepTimeMinutes(minutes) }
+            }
+        }
+    }
+
+    fun setWakeTimeMinutes(minutes: Int) {
+        val error = sleepTimesError(_sleepTimeMinutes.value, minutes, _wakeBlockMinutes.value)
+        if (error != null) {
+            _exportImportError.value = error
+            _exportImportSuccess.value = null
+            return
+        }
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Alterar horário de acordar",
+                message = "Confirme para mudar o horário em que o celular sugere tomar sol."
+            ) {
+                viewModelScope.launch { settingsRepository.setWakeTimeMinutes(minutes) }
+            }
+        }
+    }
+
+    fun setWakeBlockMinutes(minutes: Int) {
+        val error = sleepTimesError(_sleepTimeMinutes.value, _wakeTimeMinutes.value, minutes)
+        if (error != null) {
+            _exportImportError.value = error
+            _exportImportSuccess.value = null
+            return
+        }
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Alterar tempo de sol",
+                message = "Confirme para mudar por quanto tempo o celular fica bloqueado depois de acordar."
+            ) {
+                viewModelScope.launch { settingsRepository.setWakeBlockMinutes(minutes) }
+            }
         }
     }
     

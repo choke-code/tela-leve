@@ -274,6 +274,12 @@ fun Long.formatTimeOfDay(): String {
     return SimpleDateFormat("HH:mm", Locale.getDefault()).format(this)
 }
 
+/** Formata minutos desde a meia-noite como "HH:mm". */
+fun formatTimeOfDayMinutes(minutes: Int): String {
+    val normalized = ((minutes % 1440) + 1440) % 1440
+    return String.format(Locale.getDefault(), "%02d:%02d", normalized / 60, normalized % 60)
+}
+
 fun Long.formatDate(): String {
     return SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(this)
 }

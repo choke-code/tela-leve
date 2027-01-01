@@ -45,7 +45,10 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,9 +84,29 @@ fun OnboardingScreen(
     val notificationsGranted by viewModel.notificationsGranted.collectAsStateWithLifecycle(lifecycleOwner)
     val accessibilityGranted by viewModel.accessibilityGranted.collectAsStateWithLifecycle(lifecycleOwner)
 
+    var showSleepSetup by rememberSaveable { mutableStateOf(false) }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { viewModel.refreshPermissions() }
+
+    if (showSleepSetup) {
+        SleepRoutineOnboardingScreen(
+            onActivate = { sleepMinutes, wakeMinutes ->
+                viewModel.completeFirstRun(
+                    sleepEnabled = true,
+                    sleepMinutes = sleepMinutes,
+                    wakeMinutes = wakeMinutes
+                )
+                onComplete()
+            },
+            onSkip = {
+                viewModel.completeFirstRun(sleepEnabled = false)
+                onComplete()
+            }
+        )
+        return
+    }
 
     val permissionItems = buildList {
         add(
@@ -156,8 +179,7 @@ fun OnboardingScreen(
                 remaining = total - grantedCount,
                 onContinue = {
                     if (allGranted) {
-                        viewModel.completeFirstRun()
-                        onComplete()
+                        showSleepSetup = true
                     } else {
                         viewModel.refreshPermissions()
                     }

@@ -66,6 +66,10 @@ class MainViewModel @Inject constructor(
     private val _isFirstRun = MutableStateFlow(true)
     val isFirstRun: StateFlow<Boolean> = _isFirstRun
 
+    // Rotina de sono ja configurada (perguntada uma vez, depois das permissoes)
+    private val _sleepRoutineConfigured = MutableStateFlow<Boolean?>(null)
+    val sleepRoutineConfigured: StateFlow<Boolean?> = _sleepRoutineConfigured
+
     // Monitoring enabled
     private val _monitoringEnabled = MutableStateFlow(true)
     val monitoringEnabled: StateFlow<Boolean> = _monitoringEnabled
@@ -100,6 +104,11 @@ class MainViewModel @Inject constructor(
                 _monitoringEnabled.value = enabled
             }
         }
+        viewModelScope.launch {
+            settingsRepository.sleepRoutineConfigured.collect { configured ->
+                _sleepRoutineConfigured.value = configured
+            }
+        }
     }
 
     // Permission actions
@@ -118,10 +127,42 @@ class MainViewModel @Inject constructor(
     // Refresh permissions (call after returning from settings)
     fun refreshPermissions() = checkPermissions()
 
-    // First run complete
-    fun completeFirstRun() {
+    // First run complete (inclui a resposta da rotina de sono)
+    fun completeFirstRun(
+        sleepEnabled: Boolean = false,
+        sleepMinutes: Int = Constants.DEFAULT_SLEEP_TIME_MINUTES,
+        wakeMinutes: Int = Constants.DEFAULT_WAKE_TIME_MINUTES
+    ) {
         viewModelScope.launch {
+            if (sleepEnabled) {
+                settingsRepository.setSleepRoutine(
+                    enabled = true,
+                    sleepTimeMinutes = sleepMinutes,
+                    wakeTimeMinutes = wakeMinutes,
+                    wakeBlockMinutes = Constants.DEFAULT_WAKE_BLOCK_MINUTES
+                )
+            }
+            settingsRepository.setSleepRoutineConfigured()
             settingsRepository.setFirstRunComplete()
+        }
+    }
+
+    /** Rotina de sono respondida por quem ja usava o app antes desta versao. */
+    fun completeSleepSetup(
+        sleepEnabled: Boolean,
+        sleepMinutes: Int = Constants.DEFAULT_SLEEP_TIME_MINUTES,
+        wakeMinutes: Int = Constants.DEFAULT_WAKE_TIME_MINUTES
+    ) {
+        viewModelScope.launch {
+            if (sleepEnabled) {
+                settingsRepository.setSleepRoutine(
+                    enabled = true,
+                    sleepTimeMinutes = sleepMinutes,
+                    wakeTimeMinutes = wakeMinutes,
+                    wakeBlockMinutes = Constants.DEFAULT_WAKE_BLOCK_MINUTES
+                )
+            }
+            settingsRepository.setSleepRoutineConfigured()
         }
     }
 

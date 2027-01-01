@@ -41,6 +41,24 @@ interface SettingsRepository {
     suspend fun verifyPin(pin: String): Boolean
     suspend fun disablePinLock()
 
+    // Rotina de sono
+    val sleepRoutineConfigured: Flow<Boolean>
+    val sleepRoutineEnabled: Flow<Boolean>
+    val sleepTimeMinutes: Flow<Int>
+    val wakeTimeMinutes: Flow<Int>
+    val wakeBlockMinutes: Flow<Int>
+    suspend fun setSleepRoutineConfigured()
+    suspend fun setSleepRoutineEnabled(enabled: Boolean)
+    suspend fun setSleepTimeMinutes(minutes: Int)
+    suspend fun setWakeTimeMinutes(minutes: Int)
+    suspend fun setWakeBlockMinutes(minutes: Int)
+    suspend fun setSleepRoutine(
+        enabled: Boolean,
+        sleepTimeMinutes: Int,
+        wakeTimeMinutes: Int,
+        wakeBlockMinutes: Int
+    )
+
     // Dados
     suspend fun exportData(file: File): Boolean
     suspend fun importData(file: File): Boolean

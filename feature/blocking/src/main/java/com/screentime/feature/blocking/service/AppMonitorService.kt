@@ -2,6 +2,7 @@
 
 import android.accessibilityservice.AccessibilityService
 import android.app.AppOpsManager
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,6 +26,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
 import com.screentime.core.common.Constants
+import com.screentime.core.common.SleepRoutineSchedule
+import com.screentime.core.common.SleepWindow
 import com.screentime.core.common.getTodayStartMillis
 import com.screentime.core.common.isMonitorAccessibilityEnabled
 import com.screentime.core.database.AppDatabase
@@ -93,6 +96,53 @@ class AppMonitorService : AccessibilityService() {
         private const val BLOCK_DEDUP_MS = 2_000L
 
         private const val MAX_ACCESSIBILITY_NODES = 500
+
+        /** Intervalo minimo entre aberturas do overlay de sono (evita duplicar intent). */
+        private const val SLEEP_OVERLAY_DEBOUNCE_MS = 700L
+
+        /** Ignora o fallback do UsageStats por instantes apos abrir relogio/telefone. */
+        private const val SLEEP_ALLOWED_GRACE_MS = 3_000L
+
+        /** Intervalo minimo entre reenvios forcados do overlay (traz o overlay de volta). */
+        private const val SLEEP_FORCE_THROTTLE_MS = 500L
+
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+
+        /**
+         * Apps de relogio/alarme liberados durante a rotina de sono. Eles
+         * podem ficar em primeiro plano sem o overlay (o usuario precisa
+         * conseguir configurar alarme, ver horas e usar cronometro).
+         */
+        private val SLEEP_CLOCK_PACKAGES = setOf(
+            "com.sec.android.app.clockpackage",
+            "com.samsung.android.app.clockpack",
+            "com.samsung.android.clock",
+            "com.google.android.deskclock",
+            "com.android.deskclock",
+            "com.android.deskclock2",
+            "com.miui.clock",
+            "com.xiaomi.deskclock",
+            "com.oplus.alarmclock",
+            "com.coloros.alarmclock"
+        )
+
+        /**
+         * Telefone/emergencia continuam acessiveis durante o bloqueio: o
+         * Android sempre precisa permitir ligacoes (inclusive de emergencia).
+         */
+        private val SLEEP_PHONE_PACKAGES = setOf(
+            "com.samsung.android.dialer",
+            "com.samsung.android.incallui",
+            "com.samsung.android.phone",
+            "com.samsung.android.app.telephonyui",
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.android.phone",
+            "com.android.incallui",
+            "com.android.server.telecom",
+            "com.android.emergency",
+            "com.sec.android.emergencylauncher"
+        )
 
         private val URL_VIEW_ID_HINTS = listOf("url", "location", "address", "omnibox", "domain")
 
@@ -200,6 +250,17 @@ class AppMonitorService : AccessibilityService() {
     private var lastBlockedDomain: String? = null
     private var lastBlockedAt: Long = 0L
 
+    /** Controle da rotina de sono (bloqueio noturno/ao acordar). */
+    private var lastSleepOverlayLaunchAt: Long = 0L
+
+    /**
+     * Quando relogio/telefone abrem, o overlay e fechado. O UsageStats pode
+     * demorar ate o proximo ciclo para atualizar o app em primeiro plano;
+     * essa janela curta evita reabrir o overlay em cima do app permitido.
+     */
+    @Volatile
+    private var lastSleepAllowedForegroundAt: Long = 0L
+
     private val siteRefreshReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             scope.launch { rebuildSiteRules() }
@@ -295,9 +356,15 @@ class AppMonitorService : AccessibilityService() {
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) return
         val pkg = event.packageName?.toString() ?: return
-        if (pkg !in BROWSER_PACKAGES) return
 
         val now = System.currentTimeMillis()
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // Durante a rotina de sono o bloqueio tem prioridade sobre os
+            // bloqueios de site/limite e reage assim que uma janela muda.
+            if (handleSleepWindowEvent(pkg, now)) return
+        }
+        if (pkg !in BROWSER_PACKAGES) return
+
         if (now - siteRulesLoadedAt > SITE_RULES_MAX_AGE_MS) {
             scope.launch { rebuildSiteRules() }
         }
@@ -405,6 +472,9 @@ class AppMonitorService : AccessibilityService() {
     }
 
     private fun blockSite(rule: SiteRule, host: String, pkg: String, now: Long) {
+        // Durante a rotina de sono o bloqueio noturno tem prioridade e cobre
+        // qualquer app, inclusive navegadores.
+        if (SleepRoutineSchedule.activeWindow(this, now) != null) return
         if (rule.baseDomain == lastBlockedDomain && now - lastBlockedAt < BLOCK_DEDUP_MS) return
         if (LockOverlayActivity.isOverlayVisible &&
             LockOverlayActivity.visibleSite == rule.baseDomain
@@ -570,6 +640,7 @@ class AppMonitorService : AccessibilityService() {
                 lastQueryTime = now
                 if (events != null) processUsageEvents(events, now)
                 checkpointSession(now)
+                checkSleepRoutine(now)
                 sampleSelfUsage(now)
                 if (now - siteRulesLoadedAt > SITE_RULES_MAX_AGE_MS) rebuildSiteRules()
                 persistState()
@@ -691,6 +762,7 @@ class AppMonitorService : AccessibilityService() {
     )
 
     private fun checkAndScheduleBlock(packageName: String, now: Long) {
+        if (SleepRoutineSchedule.activeWindow(this, now) != null) return
         scope.launch {
             try {
                 val db = database ?: return@launch
@@ -797,6 +869,13 @@ class AppMonitorService : AccessibilityService() {
     }
 
     private fun showLockOverlay(packageName: String, goalLimited: Boolean = false) {
+        // Se a rotina de sono esta ativa, ela manda no bloqueio: mostra a tela
+        // de descanso em vez do aviso de limite/meta.
+        val sleepWindow = SleepRoutineSchedule.activeWindow(this, System.currentTimeMillis())
+        if (sleepWindow != null) {
+            showSleepOverlay(sleepWindow, packageName)
+            return
+        }
         Log.i(TAG, "Bloqueando $packageName (meta=$goalLimited)")
         val intent = Intent(this, LockOverlayActivity::class.java).apply {
             putExtra("package_name", packageName)
@@ -809,6 +888,148 @@ class AppMonitorService : AccessibilityService() {
             Log.e(TAG, "Falha ao abrir overlay", e)
         }
         sendLimitNotification(packageName, goalLimited)
+    }
+
+    private fun isSleepInteractiveAllowed(packageName: String): Boolean =
+        packageName in SLEEP_CLOCK_PACKAGES || packageName in SLEEP_PHONE_PACKAGES
+
+    private fun isSystemUi(packageName: String): Boolean =
+        packageName == SYSTEM_UI_PACKAGE
+
+    private fun isKeyguardLocked(): Boolean = runCatching {
+        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    }.getOrDefault(false)
+
+    private fun overlayMismatch(window: SleepWindow): Boolean =
+        LockOverlayActivity.sleepOverlayPhase != window.phase ||
+            LockOverlayActivity.sleepOverlayWindowStart != window.windowStartMillis
+
+    /**
+     * Reavalia a rotina de sono a cada ciclo de polling. Mantem o overlay
+     * enquanto a janela estiver ativa, libera relogio/telefone e reabre o
+     * bloqueio quando o usuario volta para a tela inicial ou outro app.
+     */
+    private fun checkSleepRoutine(now: Long) {
+        val window = SleepRoutineSchedule.activeWindow(this, now)
+        if (window == null) {
+            if (LockOverlayActivity.isSleepOverlayVisible) {
+                LockOverlayActivity.dismissSleepOverlay()
+            }
+            return
+        }
+        if (LockOverlayActivity.isCredentialPromptActive) return
+
+        // Janela ativa do acessibilidade = app realmente em foco, inclusive
+        // antes do UsageStats atualizar. Se for a barra de notificacoes ou a
+        // tela de bloqueio (systemui), nao mexe no overlay: notificacoes
+        // continuam acessiveis e o bloqueio volta quando o usuario sair.
+        val activeWindowPkg = runCatching {
+            rootInActiveWindow?.packageName?.toString()
+        }.getOrNull()
+        if (activeWindowPkg == SYSTEM_UI_PACKAGE) return
+
+        val pkg = activeWindowPkg ?: currentForegroundPackage
+        if (pkg == null) {
+            if (LockOverlayActivity.isSleepOverlayVisible && overlayMismatch(window)) {
+                showSleepOverlay(window, null)
+            }
+            return
+        }
+
+        if (pkg == packageName) {
+            // Overlay do Tela Leve em primeiro plano: so atualiza se a fase mudou.
+            if (LockOverlayActivity.isSleepOverlayForeground) {
+                if (overlayMismatch(window)) showSleepOverlay(window, pkg)
+            } else if (!isKeyguardLocked()) {
+                // O app normal do Tela Leve tambem fica bloqueado no periodo.
+                showSleepOverlay(window, pkg, force = true)
+            }
+            return
+        }
+
+        if (isSystemUi(pkg)) return
+
+        if (isSleepInteractiveAllowed(pkg)) {
+            lastSleepAllowedForegroundAt = now
+            if (LockOverlayActivity.isSleepOverlayVisible) {
+                LockOverlayActivity.dismissSleepOverlay()
+            }
+            return
+        }
+
+        if (isKeyguardLocked()) return
+        if (now - lastSleepAllowedForegroundAt < SLEEP_ALLOWED_GRACE_MS) return
+        showSleepOverlay(window, pkg, force = true)
+    }
+
+    /**
+     * Reacao imediata a mudanca de janela (via acessibilidade). Retorna true
+     * quando a rotina de sono esta ativa e o bloqueio noturno ja foi tratado.
+     */
+    private fun handleSleepWindowEvent(pkg: String, now: Long): Boolean {
+        if (!isRunning) return false
+        if (!prefs.getBoolean(Constants.KEY_SLEEP_ROUTINE_ENABLED, false)) return false
+        val window = SleepRoutineSchedule.activeWindow(this, now) ?: return false
+        if (LockOverlayActivity.isCredentialPromptActive) return true
+
+        if (pkg == packageName) {
+            if (LockOverlayActivity.isSleepOverlayForeground) {
+                if (overlayMismatch(window)) showSleepOverlay(window, pkg)
+            } else if (!isKeyguardLocked()) {
+                showSleepOverlay(window, pkg, force = true)
+            }
+            return true
+        }
+        if (isSystemUi(pkg)) return true
+        if (isSleepInteractiveAllowed(pkg)) {
+            lastSleepAllowedForegroundAt = now
+            if (LockOverlayActivity.isSleepOverlayVisible) {
+                LockOverlayActivity.dismissSleepOverlay()
+            }
+            return true
+        }
+        if (!isKeyguardLocked()) showSleepOverlay(window, pkg, force = true)
+        return true
+    }
+
+    private fun isAllowedAppLaunchGrace(now: Long): Boolean =
+        now < LockOverlayActivity.allowedAppLaunchUntil
+
+    private fun showSleepOverlay(window: SleepWindow, pkg: String?, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        // Enquanto o relogio/telefone esta abrindo, nao reabre o overlay por
+        // cima do app permitido.
+        if (isAllowedAppLaunchGrace(now)) return
+        val mismatch = overlayMismatch(window)
+        if (!force) {
+            if (LockOverlayActivity.isSleepOverlayForeground && !mismatch) return
+            if (!LockOverlayActivity.isSleepOverlayVisible &&
+                now - lastSleepOverlayLaunchAt < SLEEP_OVERLAY_DEBOUNCE_MS
+            ) return
+        } else if (now - lastSleepOverlayLaunchAt < SLEEP_FORCE_THROTTLE_MS) {
+            return
+        }
+        lastSleepOverlayLaunchAt = now
+        Log.i(
+            TAG,
+            "Rotina de sono: bloqueando ${pkg ?: "-"} fase=${window.phase} " +
+                "ate=${window.windowEndMillis}"
+        )
+        val intent = Intent(this, LockOverlayActivity::class.java).apply {
+            putExtra("block_reason", "sleep")
+            putExtra("sleep_phase", window.phase.name)
+            putExtra("sleep_window_start_ms", window.windowStartMillis)
+            putExtra("sleep_window_end_ms", window.windowEndMillis)
+            putExtra("sleep_at_ms", window.sleepAtMillis)
+            putExtra("sleep_wake_at_ms", window.wakeAtMillis)
+            if (pkg != null) putExtra("package_name", pkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Falha ao abrir overlay da rotina de sono", e)
+        }
     }
 
     private fun getGracePeriodMillis(): Long = 30_000L // 30s de tolerancia

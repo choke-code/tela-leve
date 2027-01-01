@@ -55,7 +55,8 @@ fun PinGuardHost(
     message: String?,
     onSubmitPin: suspend (String) -> Boolean,
     onDeviceCredentialConfirmed: suspend () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onBeforeDeviceCredential: (() -> Unit)? = null
 ) {
     if (title == null) return
     val context = LocalContext.current
@@ -134,8 +135,10 @@ fun PinGuardHost(
                             if (intent == null) {
                                 error = "Não foi possível abrir o bloqueio de tela."
                             } else {
-                                runCatching { deviceCredentialLauncher.launch(intent) }
-                                    .onFailure { error = "Não foi possível abrir o bloqueio de tela." }
+                                runCatching {
+                                    onBeforeDeviceCredential?.invoke()
+                                    deviceCredentialLauncher.launch(intent)
+                                }.onFailure { error = "Não foi possível abrir o bloqueio de tela." }
                             }
                         },
                         enabled = !checking
