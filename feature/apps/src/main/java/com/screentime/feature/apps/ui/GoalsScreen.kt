@@ -135,7 +135,8 @@ fun GoalsScreen(
                     EmptyState(
                         icon = Icons.Filled.Flag,
                         title = "Nenhuma meta ativa",
-                        message = "Escolha um ou mais apps, o limite diário de cada um e por quanto tempo (1 semana, 3 semanas ou 1 mês)."
+                        message = "Escolha uma área pronta (Redes sociais, Jogos, Vídeos e streaming) ou apps específicos, " +
+                            "defina o limite diário e por quanto tempo (1 semana, 3 semanas ou 1 mês)."
                     )
                 }
             } else {
@@ -186,6 +187,21 @@ fun GoalCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val goal = goalUi.goal
+    val hasArea = goalUi.areaLabel.isNotEmpty()
+    val title = if (hasArea) "Meta de ${goalUi.areaLabel}" else "Meta de ${goal.durationLabel}"
+    val subtitle = if (hasArea) {
+        "${goal.durationLabel} • Até ${goal.endAt.formatDate()} • ${goal.daysRemaining()} dia(s) restante(s)"
+    } else {
+        "Até ${goal.endAt.formatDate()} • ${goal.daysRemaining()} dia(s) restante(s)"
+    }
+    val description = when {
+        goalUi.isSharedPool ->
+            "Limite diário compartilhado da área (zera todo dia). Travado até o fim da meta."
+        hasArea ->
+            "Limite diário por app dentro da área (zera todo dia). Travado até o fim da meta."
+        else ->
+            "Limite diário por app (zera todo dia). Travado até o fim da meta."
+    }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -202,13 +218,13 @@ fun GoalCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Meta de ${goal.durationLabel}",
+                        text = title,
                         style = MaterialTheme.typography.titleMediumEmphasized,
                         color = colors.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Até ${goal.endAt.formatDate()} • ${goal.daysRemaining()} dia(s) restante(s)",
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -217,15 +233,24 @@ fun GoalCard(
 
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Limite diário por app (zera todo dia). Travado até o fim da meta.",
+                text = description,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(10.dp))
 
+            if (goalUi.isSharedPool) {
+                SharedAreaSummary(goalUi = goalUi)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 goalUi.apps.forEach { appUi ->
-                    GoalAppRow(appUi = appUi)
+                    GoalAppRow(
+                        appUi = appUi,
+                        sharedPool = goalUi.isSharedPool,
+                        areaLimitReached = goalUi.isSharedPool && goalUi.isOverLimit
+                    )
                 }
             }
 
@@ -249,16 +274,72 @@ fun GoalCard(
     }
 }
 
+/** Resumo do limite compartilhado da area (modo SHARED). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun GoalAppRow(appUi: GoalAppUi) {
+private fun SharedAreaSummary(goalUi: GoalUi) {
+    val colors = MaterialTheme.colorScheme
+    val animatedProgress by animateFloatAsState(
+        targetValue = goalUi.progress,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "goalAreaProgress"
+    )
+    val accent = if (goalUi.isOverLimit) colors.error else colors.primary
+
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = goalUi.areaLabel.ifEmpty { "Área" },
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = colors.onSurface
+                )
+                Text(
+                    text = if (goalUi.isOverLimit) {
+                        "Hoje: ${goalUi.totalUsedMillis.formatDuration()} de ${goalUi.sharedLimitMillis.formatDuration()}/dia • limite atingido"
+                    } else {
+                        "Hoje: ${goalUi.totalUsedMillis.formatDuration()} de ${goalUi.sharedLimitMillis.formatDuration()}/dia"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (goalUi.isOverLimit) colors.error else colors.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        LinearWavyProgressIndicator(
+            progress = { animatedProgress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp),
+            color = accent,
+            trackColor = colors.surfaceContainerHigh
+        )
+        if (goalUi.isOverLimit) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Limite da área atingido: os apps dela ficam bloqueados hoje.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.error
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun GoalAppRow(
+    appUi: GoalAppUi,
+    sharedPool: Boolean = false,
+    areaLimitReached: Boolean = false
+) {
     val colors = MaterialTheme.colorScheme
     val animatedProgress by animateFloatAsState(
         targetValue = appUi.progress,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "goalAppProgress"
     )
-    val accent = if (appUi.isOverLimit) colors.error else colors.primary
+    val isOver = if (sharedPool) areaLimitReached else appUi.isOverLimit
+    val accent = if (isOver) colors.error else colors.primary
 
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -277,25 +358,32 @@ private fun GoalAppRow(appUi: GoalAppUi) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (appUi.isOverLimit) {
-                        "Hoje: ${appUi.usedTodayMillis.formatDuration()} de ${appUi.limitMillis.formatDuration()}/dia • atingido"
-                    } else {
-                        "Hoje: ${appUi.usedTodayMillis.formatDuration()} de ${appUi.limitMillis.formatDuration()}/dia"
+                    text = when {
+                        sharedPool && areaLimitReached ->
+                            "Hoje: ${appUi.usedTodayMillis.formatDuration()} • limite da área atingido"
+                        sharedPool ->
+                            "Hoje: ${appUi.usedTodayMillis.formatDuration()}"
+                        appUi.isOverLimit ->
+                            "Hoje: ${appUi.usedTodayMillis.formatDuration()} de ${appUi.limitMillis.formatDuration()}/dia • atingido"
+                        else ->
+                            "Hoje: ${appUi.usedTodayMillis.formatDuration()} de ${appUi.limitMillis.formatDuration()}/dia"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (appUi.isOverLimit) colors.error else colors.onSurfaceVariant
+                    color = if (isOver) colors.error else colors.onSurfaceVariant
                 )
             }
         }
-        Spacer(modifier = Modifier.height(5.dp))
-        LinearWavyProgressIndicator(
-            progress = { animatedProgress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(10.dp),
-            color = accent,
-            trackColor = colors.surfaceContainerHigh
-        )
+        if (!sharedPool) {
+            Spacer(modifier = Modifier.height(5.dp))
+            LinearWavyProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp),
+                color = accent,
+                trackColor = colors.surfaceContainerHigh
+            )
+        }
     }
 }
 
@@ -313,12 +401,20 @@ private fun GoalHistoryCard(goalUi: GoalUi) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Meta de ${goal.durationLabel}",
+                        text = if (goalUi.areaLabel.isNotEmpty()) {
+                            "Meta de ${goalUi.areaLabel}"
+                        } else {
+                            "Meta de ${goal.durationLabel}"
+                        },
                         style = MaterialTheme.typography.titleSmallEmphasized,
                         color = colors.onSurface
                     )
                     Text(
-                        text = "${goal.startAt.formatDate()} a ${goal.endAt.formatDate()}",
+                        text = if (goalUi.areaLabel.isNotEmpty()) {
+                            "${goal.durationLabel} • ${goal.startAt.formatDate()} a ${goal.endAt.formatDate()}"
+                        } else {
+                            "${goal.startAt.formatDate()} a ${goal.endAt.formatDate()}"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -348,6 +444,26 @@ private fun GoalHistoryCard(goalUi: GoalUi) {
 fun ActiveGoalSummaryCard(goalUi: GoalUi, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val goal = goalUi.goal
+    val hasArea = goalUi.areaLabel.isNotEmpty()
+    val title = if (hasArea) "Meta de ${goalUi.areaLabel}" else "Meta de ${goal.durationLabel}"
+    val subtitle = if (hasArea) {
+        "Restam ${goal.daysRemaining()} dia(s) • ${goal.durationLabel} • ${goalUi.limitsSummary}"
+    } else {
+        "Restam ${goal.daysRemaining()} dia(s) • ${goalUi.limitsSummary}"
+    }
+    val footer = when {
+        goalUi.isSharedPool && goalUi.isOverLimit ->
+            "Limite diário da área atingido"
+        goalUi.isSharedPool ->
+            "Hoje: ${goalUi.totalUsedMillis.formatDuration()} de ${goalUi.totalLimitMillis.formatDuration()} " +
+                "(área ${goalUi.areaLabel.ifEmpty { "selecionada" }})"
+        goalUi.isOverLimit ->
+            "Limite diário atingido em algum app da meta"
+        hasArea ->
+            "Hoje: ${goalUi.totalUsedMillis.formatDuration()} de ${goalUi.totalLimitMillis.formatDuration()} (soma das cotas da área)"
+        else ->
+            "Hoje: ${goalUi.totalUsedMillis.formatDuration()} de ${goalUi.totalLimitMillis.formatDuration()} (soma dos apps)"
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -362,12 +478,12 @@ fun ActiveGoalSummaryCard(goalUi: GoalUi, onClick: () -> Unit) {
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Meta de ${goal.durationLabel}",
+                        text = title,
                         style = MaterialTheme.typography.titleSmallEmphasized,
                         color = colors.onSurface
                     )
                     Text(
-                        text = "Restam ${goal.daysRemaining()} dia(s) • ${goalUi.limitsSummary}",
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 2,
@@ -392,11 +508,7 @@ fun ActiveGoalSummaryCard(goalUi: GoalUi, onClick: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = if (goalUi.isOverLimit) {
-                    "Limite diário atingido em algum app da meta"
-                } else {
-                    "Hoje: ${goalUi.totalUsedMillis.formatDuration()} de ${goalUi.totalLimitMillis.formatDuration()} (soma dos apps)"
-                },
+                text = footer,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (goalUi.isOverLimit) colors.error else colors.onSurfaceVariant
             )
@@ -430,7 +542,7 @@ fun GoalsEntryCard(onClick: () -> Unit) {
                     color = colors.onSurface
                 )
                 Text(
-                    text = "Trave um limite diário em um ou mais apps por 1 semana, 3 semanas ou 1 mês",
+                    text = "Trave um limite diário em uma área (Redes sociais, Jogos, Vídeos) ou em apps específicos por 1 semana, 3 semanas ou 1 mês",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )

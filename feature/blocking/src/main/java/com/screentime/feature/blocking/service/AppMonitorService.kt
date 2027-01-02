@@ -897,15 +897,28 @@ class AppMonitorService : AccessibilityService() {
         }
 
         val goal = findActiveGoalForPackage(dao, packageName, now)
-        val goalLimit = goal?.limitFor(packageName) ?: 0L
-        if (goalLimit > 0) {
-            val todayStart = getTodayStartMillis()
-            val usage = dao.getUsageHistory(packageName, todayStart).firstOrNull()
-            val used = (usage?.totalForegroundMillis ?: 0L) + inFlightMillis(packageName, now)
-            val goalRemaining = goalLimit - used
-            if (remaining == null || goalRemaining < remaining) {
-                remaining = goalRemaining
-                goalLimited = true
+        val todayStart = getTodayStartMillis()
+        if (goal != null && goal.isSharedPool && goal.sharedLimitMillis > 0) {
+            val packages = goal.packages
+            if (packages.isNotEmpty()) {
+                val groupUsed = dao.getUsageSumForPackagesOnce(packages, todayStart, todayStart) +
+                    inFlightMillis(packageName, now)
+                val goalRemaining = goal.sharedLimitMillis - groupUsed
+                if (remaining == null || goalRemaining < remaining) {
+                    remaining = goalRemaining
+                    goalLimited = true
+                }
+            }
+        } else {
+            val goalLimit = goal?.limitFor(packageName) ?: 0L
+            if (goalLimit > 0) {
+                val usage = dao.getUsageHistory(packageName, todayStart).firstOrNull()
+                val used = (usage?.totalForegroundMillis ?: 0L) + inFlightMillis(packageName, now)
+                val goalRemaining = goalLimit - used
+                if (remaining == null || goalRemaining < remaining) {
+                    remaining = goalRemaining
+                    goalLimited = true
+                }
             }
         }
 

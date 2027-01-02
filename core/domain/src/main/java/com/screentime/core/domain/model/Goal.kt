@@ -27,7 +27,16 @@ data class Goal(
     val endAt: Long = System.currentTimeMillis() + 7L * DAY_MS,
     val createdAt: Long = System.currentTimeMillis(),
     /** Preenchido quando a meta foi encerrada antes do prazo. */
-    val endedEarlyAt: Long? = null
+    val endedEarlyAt: Long? = null,
+    /** Area pre-pronta da meta (ex.: redes sociais) ou null para meta por app. */
+    val areaId: String? = null,
+    val areaName: String? = null,
+    /** MODE_PER_APP ou MODE_SHARED; null equivale a MODE_PER_APP. */
+    val mode: String? = null,
+    /** SHARED: limite diario total da area; PER_APP com area: orcamento total da area. */
+    val areaLimitMillis: Long? = null,
+    /** SHARED: pacotes da area separados por ';'. */
+    val areaPackages: String? = null
 ) {
     /** Limite diario de cada app da meta (pacote -> millis). */
     val limits: Map<String, Long>
@@ -39,10 +48,31 @@ data class Goal(
             if (pkg.isEmpty() || millis <= 0) null else pkg to millis
         }.toMap()
 
+    val areaPackageList: List<String>
+        get() = areaPackages.orEmpty().split(';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
     val packages: List<String>
-        get() = limits.keys.toList()
+        get() = (limits.keys + areaPackageList).distinct()
 
     fun limitFor(packageName: String): Long = limits[packageName] ?: 0L
+
+    val isSharedPool: Boolean
+        get() = mode == MODE_SHARED
+
+    val sharedLimitMillis: Long
+        get() = if (isSharedPool) (areaLimitMillis ?: 0L) else 0L
+
+    val areaBudgetMillis: Long
+        get() = if (!isSharedPool && !areaId.isNullOrEmpty()) (areaLimitMillis ?: 0L) else 0L
+
+    val areaLabel: String
+        get() = areaName.orEmpty()
+
+    fun sharedLimitFor(packageName: String): Long =
+        if (isSharedPool && packages.contains(packageName)) sharedLimitMillis else 0L
 
     fun isActiveAt(now: Long = System.currentTimeMillis()): Boolean =
         endedEarlyAt == null && now < endAt
@@ -73,6 +103,8 @@ data class Goal(
         const val DURATION_THREE_WEEKS = 21
         const val DURATION_ONE_MONTH = 30
         const val RECOMMENDED_DURATION_DAYS = DURATION_ONE_WEEK
+        const val MODE_PER_APP = "PER_APP"
+        const val MODE_SHARED = "SHARED"
         val DURATION_OPTIONS = listOf(
             DURATION_ONE_WEEK,
             DURATION_THREE_WEEKS,
@@ -83,5 +115,11 @@ data class Goal(
             limits.filterValues { it > 0 }
                 .entries
                 .joinToString(";") { "${it.key}=${it.value}" }
+
+        fun encodePackages(packages: List<String>): String =
+            packages.map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .joinToString(";")
     }
 }

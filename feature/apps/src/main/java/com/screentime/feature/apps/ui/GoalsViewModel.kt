@@ -1,5 +1,6 @@
 package com.screentime.feature.apps.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.screentime.core.common.formatDuration
@@ -12,10 +13,13 @@ import com.screentime.core.domain.model.AppInfo
 import com.screentime.core.domain.model.Goal
 import com.screentime.core.domain.repository.AppRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -44,10 +48,14 @@ data class GoalAppUi(
 data class GoalUi(
     val goal: Goal,
     val apps: List<GoalAppUi>,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val isSharedPool: Boolean = false,
+    val sharedLimitMillis: Long = 0L,
+    val areaLabel: String = "",
+    val areaBudgetMillis: Long = 0L
 ) {
     val totalLimitMillis: Long
-        get() = apps.sumOf { it.limitMillis }
+        get() = if (isSharedPool) sharedLimitMillis else apps.sumOf { it.limitMillis }
 
     val totalUsedMillis: Long
         get() = apps.sumOf { it.usedTodayMillis }
@@ -58,19 +66,38 @@ data class GoalUi(
         } else 0f
 
     val isOverLimit: Boolean
-        get() = isActive && apps.any { it.isOverLimit }
+        get() = if (isSharedPool) {
+            isActive && sharedLimitMillis > 0 && totalUsedMillis >= sharedLimitMillis
+        } else {
+            isActive && apps.any { it.isOverLimit }
+        }
 
     val appNames: String
         get() = apps.joinToString(", ") { it.app.label }
 
     val limitsSummary: String
-        get() = apps.joinToString(", ") { "${it.app.label} ${it.limitMillis.formatDuration()}/dia" }
+        get() = when {
+            isSharedPool -> {
+                val area = areaLabel.ifEmpty { "Área" }
+                "$area: ${sharedLimitMillis.formatDuration()}/dia no total (${appNames})"
+            }
+            areaLabel.isNotEmpty() -> {
+                val perApp = apps.joinToString(", ") {
+                    "${it.app.label} ${it.limitMillis.formatDuration()}/dia"
+                }
+                "$areaLabel (${areaBudgetMillis.formatDuration()}/dia no total): $perApp"
+            }
+            else -> apps.joinToString(", ") {
+                "${it.app.label} ${it.limitMillis.formatDuration()}/dia"
+            }
+        }
 }
 
 @HiltViewModel
 class GoalsViewModel @Inject constructor(
     private val appRepository: AppRepository,
-    private val appLockManager: AppLockManager
+    private val appLockManager: AppLockManager,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val pinGuard = PinGuard(appLockManager)
@@ -113,6 +140,22 @@ class GoalsViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
+    /**
+     * Apps detectados por area pronta, na mesma ordem de [appsByUsage]
+     * (mais usados primeiro).
+     */
+    val areaApps: StateFlow<Map<GoalArea, List<AppInfo>>> = appsByUsage
+        .map { apps ->
+            val grouped = GoalArea.entries.associateWith { mutableListOf<AppInfo>() }
+            apps.forEach { app ->
+                val area = GoalAreaCatalog.detectArea(context, app) ?: return@forEach
+                grouped[area]?.add(app)
+            }
+            grouped.mapValues { (_, list) -> list.toList() }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     /** Todas as metas com o uso de HOJE de cada app. */
     val goalUis: StateFlow<List<GoalUi>> =
         combine(
@@ -127,19 +170,38 @@ class GoalsViewModel @Inject constructor(
                 val appsMap = apps.associateBy { it.packageName }
                 val usedByPackage = usage.associate { it.packageName to it.totalForegroundMillis }
                 goals.map { goal ->
-                    val goalApps = goal.limits.map { (pkg, limit) ->
-                        val app = appsMap[pkg]
-                            ?: AppInfo(packageName = pkg, label = pkg, isSystemApp = false)
-                        GoalAppUi(
-                            app = app,
-                            limitMillis = limit,
-                            usedTodayMillis = usedByPackage[pkg] ?: 0L
+                    val goalApps = if (goal.isSharedPool) {
+                        goal.packages.map { pkg ->
+                            val app = appsMap[pkg]
+                                ?: AppInfo(packageName = pkg, label = pkg, isSystemApp = false)
+                            GoalAppUi(
+                                app = app,
+                                limitMillis = 0L,
+                                usedTodayMillis = usedByPackage[pkg] ?: 0L
+                            )
+                        }.sortedWith(
+                            compareByDescending<GoalAppUi> { it.usedTodayMillis }
+                                .thenBy { it.app.label.lowercase() }
                         )
-                    }.sortedByDescending { it.limitMillis }
+                    } else {
+                        goal.limits.map { (pkg, limit) ->
+                            val app = appsMap[pkg]
+                                ?: AppInfo(packageName = pkg, label = pkg, isSystemApp = false)
+                            GoalAppUi(
+                                app = app,
+                                limitMillis = limit,
+                                usedTodayMillis = usedByPackage[pkg] ?: 0L
+                            )
+                        }.sortedByDescending { it.limitMillis }
+                    }
                     GoalUi(
                         goal = goal,
                         apps = goalApps,
-                        isActive = goal.isActiveAt(now)
+                        isActive = goal.isActiveAt(now),
+                        isSharedPool = goal.isSharedPool,
+                        sharedLimitMillis = goal.sharedLimitMillis,
+                        areaLabel = goal.areaLabel,
+                        areaBudgetMillis = goal.areaBudgetMillis
                     )
                 }.sortedWith(
                     compareByDescending<GoalUi> { it.isActive }
@@ -154,16 +216,35 @@ class GoalsViewModel @Inject constructor(
     }
 
     /**
-     * Cria a meta com um limite DIARIO para cada app.
-     * [limitsMillis] mapeia pacote -> limite diario em millis.
+     * Cria a meta com limite DIARIO.
+     *
+     * - Modo manual: [limitsMillis] mapeia pacote -> limite diario em millis.
+     * - Area em SHARED: [areaPackages] sao os apps da area e [areaLimitMillis]
+     *   e o limite diario total compartilhado (limitsMillis e ignorado).
+     * - Area em PER_APP: [limitsMillis] tem a cota diaria de cada app da area e
+     *   [areaLimitMillis] e o teto/orcamento diario da area.
      */
     fun createGoal(
         limitsMillis: Map<String, Long>,
         durationDays: Int,
+        areaId: String = "",
+        areaName: String = "",
+        mode: String = Goal.MODE_PER_APP,
+        areaLimitMillis: Long = 0L,
+        areaPackages: List<String> = emptyList(),
         onDone: () -> Unit = {}
     ) {
-        if (limitsMillis.isEmpty() || limitsMillis.values.any { it <= 0 }) return
         if (durationDays !in Goal.DURATION_OPTIONS) return
+        val isShared = mode == Goal.MODE_SHARED
+        if (isShared) {
+            if (areaPackages.isEmpty() || areaLimitMillis <= 0L) return
+        } else {
+            if (limitsMillis.isEmpty() || limitsMillis.values.any { it <= 0 }) return
+            if (areaId.isNotBlank()) {
+                if (areaLimitMillis <= 0L) return
+                if (limitsMillis.values.sum() > areaLimitMillis) return
+            }
+        }
         viewModelScope.launch {
             if (!appLockManager.isLockEnabled()) return@launch
             val now = System.currentTimeMillis()
@@ -172,17 +253,44 @@ class GoalsViewModel @Inject constructor(
                 .filter { it.isActiveAt(now) }
                 .flatMap { it.packages }
                 .toSet()
-            val allowed = limitsMillis.filterKeys { it !in alreadyInGoal }
-            if (allowed.isEmpty()) return@launch
-            appRepository.createGoal(
-                Goal(
-                    appLimits = Goal.encodeLimits(allowed),
-                    durationDays = durationDays,
-                    startAt = now,
-                    endAt = now + durationDays * Goal.DAY_MS,
-                    createdAt = now
+            val hasArea = areaId.isNotBlank()
+            if (isShared) {
+                val allowedPackages = areaPackages
+                    .distinct()
+                    .filter { it !in alreadyInGoal }
+                if (allowedPackages.isEmpty()) return@launch
+                appRepository.createGoal(
+                    Goal(
+                        appLimits = "",
+                        durationDays = durationDays,
+                        startAt = now,
+                        endAt = now + durationDays * Goal.DAY_MS,
+                        createdAt = now,
+                        areaId = areaId.ifBlank { null },
+                        areaName = areaName.ifBlank { null },
+                        mode = Goal.MODE_SHARED,
+                        areaLimitMillis = areaLimitMillis,
+                        areaPackages = Goal.encodePackages(allowedPackages)
+                    )
                 )
-            )
+            } else {
+                val allowed = limitsMillis.filterKeys { it !in alreadyInGoal }
+                if (allowed.isEmpty()) return@launch
+                appRepository.createGoal(
+                    Goal(
+                        appLimits = Goal.encodeLimits(allowed),
+                        durationDays = durationDays,
+                        startAt = now,
+                        endAt = now + durationDays * Goal.DAY_MS,
+                        createdAt = now,
+                        areaId = if (hasArea) areaId else null,
+                        areaName = if (hasArea) areaName.ifBlank { null } else null,
+                        mode = if (hasArea) Goal.MODE_PER_APP else null,
+                        areaLimitMillis = if (hasArea) areaLimitMillis else null,
+                        areaPackages = null
+                    )
+                )
+            }
             onDone()
         }
     }

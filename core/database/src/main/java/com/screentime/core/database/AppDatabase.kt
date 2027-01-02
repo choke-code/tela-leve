@@ -30,7 +30,7 @@ import com.screentime.core.domain.model.WeeklySchedule
         SiteAccessAttempt::class,
         Goal::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -48,7 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "screen_time_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance
@@ -122,6 +122,18 @@ abstract class AppDatabase : RoomDatabase() {
                       )
                     """.trimIndent()
                 )
+            }
+        }
+
+        // v5: metas passam a suportar areas (limite compartilhado ou cotas por
+        // app dentro de uma area). Todas as colunas novas sao nullable.
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `goals` ADD COLUMN `areaId` TEXT")
+                database.execSQL("ALTER TABLE `goals` ADD COLUMN `areaName` TEXT")
+                database.execSQL("ALTER TABLE `goals` ADD COLUMN `mode` TEXT")
+                database.execSQL("ALTER TABLE `goals` ADD COLUMN `areaLimitMillis` INTEGER")
+                database.execSQL("ALTER TABLE `goals` ADD COLUMN `areaPackages` TEXT")
             }
         }
     }
