@@ -27,7 +27,9 @@ import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
 import com.screentime.core.common.Constants
 import com.screentime.core.common.SleepConfirmationNotifier
+import com.screentime.core.common.SleepRoutineNotifier
 import com.screentime.core.common.SleepRoutineSchedule
+import com.screentime.core.common.SleepRoutineScheduler
 import com.screentime.core.common.SleepTracker
 import com.screentime.core.common.SleepWindow
 import com.screentime.core.common.getTodayStartMillis
@@ -78,6 +80,12 @@ class AppMonitorService : AccessibilityService() {
 
         /** De quanto em quanto tempo o tempo em andamento e gravado no banco. */
         private const val CHECKPOINT_INTERVAL_MS = 20_000L
+
+        /** Buraco maior que isso (servico parado/relogio mudou) nao e contado. */
+        private const val MAX_CHECKPOINT_GAP_MS = 2 * 60_000L
+
+        /** Duracao maxima aceita em uma unica gravacao (defensivo). */
+        private const val MAX_RECORD_DURATION_MS = 24L * 60 * 60 * 1000
 
         /** Limite de recuperacao ao religar depois de muito tempo parado. */
         private const val MAX_REPLAY_MS = 24L * 60 * 60 * 1000
@@ -316,6 +324,8 @@ class AppMonitorService : AccessibilityService() {
         registerSiteRefreshReceiver()
         scope.launch { rebuildSiteRules() }
         runCatching { prefs.registerOnSharedPreferenceChangeListener(prefsListener) }
+        // Reagenda o aviso 30 min antes de dormir caso o alarme tenha se perdido.
+        runCatching { SleepRoutineScheduler.reschedule(this) }
     }
 
     private fun registerSiteRefreshReceiver() {
@@ -353,6 +363,10 @@ class AppMonitorService : AccessibilityService() {
         connected = true
         Log.i(TAG, "Servico de acessibilidade conectado")
         scope.launch { rebuildSiteRules() }
+        runCatching {
+            SleepRoutineScheduler.reschedule(this)
+            SleepRoutineNotifier.notifyWindDownIfNeeded(this)
+        }
         if (prefs.getBoolean(MONITORING_ENABLED_KEY, true)) {
             startMonitoring()
         }
@@ -562,22 +576,56 @@ class AppMonitorService : AccessibilityService() {
      * eventos perdidos em vez de simplesmente zerar o acompanhamento.
      */
     private fun restoreState() {
-        lastProcessedEventTime = prefs.getLong(KEY_LAST_EVENT, 0L)
-        currentForegroundPackage = prefs.getString(KEY_FG_PACKAGE, null)
-        currentSessionStart = prefs.getLong(KEY_SESSION_START, 0L)
-        lastCheckpointTime = prefs.getLong(KEY_CHECKPOINT, 0L)
+        val now = System.currentTimeMillis()
+        val todayStart = getTodayStartMillis()
+        // Timestamp futuro (relogio alterado/corrupcao) e descartado.
+        lastProcessedEventTime = prefs.getLong(KEY_LAST_EVENT, 0L).coerceIn(0L, now)
 
-        if (currentForegroundPackage == null) {
-            currentSessionStart = 0
-            lastCheckpointTime = 0
-        } else if (lastCheckpointTime <= 0) {
-            lastCheckpointTime = currentSessionStart
+        val fg = prefs.getString(KEY_FG_PACKAGE, null)
+        val sessionStart = prefs.getLong(KEY_SESSION_START, 0L)
+        val checkpoint = prefs.getLong(KEY_CHECKPOINT, 0L)
+        val interactive = runCatching {
+            getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        }.getOrDefault(true)
+
+        // So restaura sessao recente, do dia atual, coerente e com tela ligada.
+        // Caso contrario descarta sem perder o lastProcessedEventTime valido.
+        val sessionValid = fg != null &&
+            interactive &&
+            sessionStart in 1..now &&
+            checkpoint in 1..now &&
+            sessionStart >= todayStart &&
+            checkpoint >= todayStart &&
+            now - checkpoint <= MAX_CHECKPOINT_GAP_MS
+        if (sessionValid) {
+            currentForegroundPackage = fg
+            currentSessionStart = sessionStart
+            lastCheckpointTime = checkpoint
+            foregroundStartTime = sessionStart
+        } else {
+            if (fg != null) {
+                Log.w(
+                    TAG,
+                    "Sessao restaurada descartada: pkg=$fg inicio=$sessionStart " +
+                        "checkpoint=$checkpoint interactive=$interactive"
+                )
+            }
+            clearCurrentSession()
         }
+        // Persiste o estado saneado para nao ressuscitar sessao invalida.
+        persistState()
         Log.d(
             TAG,
             "Estado restaurado: pkg=${currentForegroundPackage ?: "-"} " +
                 "ultimoEvento=${lastProcessedEventTime}"
         )
+    }
+
+    private fun clearCurrentSession() {
+        currentForegroundPackage = null
+        currentSessionStart = 0L
+        lastCheckpointTime = 0L
+        foregroundStartTime = 0L
     }
 
     private fun persistState() {
@@ -617,15 +665,17 @@ class AppMonitorService : AccessibilityService() {
     }
 
     private fun stopMonitoring() {
-        if (!isRunning) return
-        isRunning = false
-        monitoringStatus.value = false
-        pollingJob?.cancel()
-        pollingJob = null
-        blockTimers.values.forEach { it.cancel() }
-        blockTimers.clear()
-        currentForegroundPackage = null
-        Log.i(TAG, "Monitoramento parado")
+        if (isRunning) {
+            isRunning = false
+            monitoringStatus.value = false
+            pollingJob?.cancel()
+            pollingJob = null
+            blockTimers.values.forEach { it.cancel() }
+            blockTimers.clear()
+            Log.i(TAG, "Monitoramento parado")
+        }
+        clearCurrentSession()
+        persistState()
     }
 
     private suspend fun pollLoop() {
@@ -676,10 +726,22 @@ class AppMonitorService : AccessibilityService() {
      */
     private suspend fun checkpointSession(now: Long) {
         val pkg = currentForegroundPackage ?: return
-        if (lastCheckpointTime <= 0) {
+        if (currentSessionStart <= 0L || currentSessionStart > now) {
+            // Sessao sem inicio valido: evita gravar intervalo absurdo.
+            currentSessionStart = now
+            foregroundStartTime = now
+            lastCheckpointTime = now
+            return
+        }
+        if (lastCheckpointTime <= 0L) {
             lastCheckpointTime = currentSessionStart
         }
         val delta = now - lastCheckpointTime
+        if (delta <= 0L || delta > MAX_CHECKPOINT_GAP_MS) {
+            // Buraco grande ou relogio fora de ordem: nao grava o intervalo.
+            lastCheckpointTime = now
+            return
+        }
         if (delta < CHECKPOINT_INTERVAL_MS) return
         recordUsage(pkg, now, delta, countLaunch = false)
         lastCheckpointTime = now
@@ -725,11 +787,17 @@ class AppMonitorService : AccessibilityService() {
                 UsageEvents.Event.MOVE_TO_BACKGROUND -> {
                     if (event.packageName != null && event.packageName == currentForegroundPackage) {
                         closeSession(event.packageName, event.timeStamp)
-                        currentForegroundPackage = null
-                        currentSessionStart = 0
-                        lastCheckpointTime = 0
-                        foregroundStartTime = 0
+                        clearCurrentSession()
                     }
+                }
+
+                // Tela apagada/bloqueada nao conta como uso do app atual.
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
+                    val pkg = currentForegroundPackage
+                    if (pkg != null) {
+                        closeSession(pkg, event.timeStamp)
+                    }
+                    clearCurrentSession()
                 }
             }
         }
@@ -739,7 +807,7 @@ class AppMonitorService : AccessibilityService() {
         // So grava o que ainda nao foi gravado pelo checkpoint.
         val start = if (lastCheckpointTime > 0) lastCheckpointTime else currentSessionStart
         val duration = end - start
-        if (duration <= 0) return
+        if (duration <= 0L || duration > MAX_CHECKPOINT_GAP_MS) return
         recordUsage(packageName, end, duration, countLaunch = true)
     }
 
@@ -749,6 +817,10 @@ class AppMonitorService : AccessibilityService() {
         duration: Long,
         countLaunch: Boolean
     ) {
+        if (duration <= 0L || duration > MAX_RECORD_DURATION_MS) {
+            Log.w(TAG, "Duracao invalida ignorada para $packageName: $duration")
+            return
+        }
         val db = database ?: return
         try {
             val todayStart = com.screentime.core.common.getTodayStartMillis()
@@ -925,6 +997,9 @@ class AppMonitorService : AccessibilityService() {
      * bloqueio quando o usuario volta para a tela inicial ou outro app.
      */
     private fun checkSleepRoutine(now: Long) {
+        // Fallback do alarme: com a tela ligada, garante o aviso de 30 min
+        // antes de dormir mesmo se o AlarmManager nao disparou. Idempotente.
+        SleepRoutineNotifier.notifyWindDownIfNeeded(this, now)
         val window = SleepRoutineSchedule.activeWindow(this, now)
         if (window == null) {
             if (LockOverlayActivity.isSleepOverlayVisible) {
@@ -1099,6 +1174,7 @@ class AppMonitorService : AccessibilityService() {
             }
             manager.createNotificationChannel(limits)
             SleepConfirmationNotifier.ensureChannel(this)
+            SleepRoutineNotifier.ensureChannel(this)
             // Canais do antigo foreground service: nao existem mais.
             runCatching { manager.deleteNotificationChannel("app_monitor_v2") }
             runCatching { manager.deleteNotificationChannel("app_monitor") }

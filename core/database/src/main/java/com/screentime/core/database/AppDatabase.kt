@@ -30,7 +30,7 @@ import com.screentime.core.domain.model.WeeklySchedule
         SiteAccessAttempt::class,
         Goal::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -48,7 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "screen_time_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance
@@ -93,6 +93,33 @@ abstract class AppDatabase : RoomDatabase() {
                         `createdAt` INTEGER NOT NULL,
                         `endedEarlyAt` INTEGER
                     )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        // v4: limpa linhas corrompidas de usage_history sem apagar o resto.
+        // - totalForegroundMillis > 24h ou negativo veio de sessao antiga
+        //   restaurada pelo monitor (ex.: launcher com 185h).
+        // - lastEventTimestamp fora do proprio dia (25h de folga para DST)
+        //   veio do fallback de buckets antigos sobrescrevendo dias passados.
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    DELETE FROM `usage_history`
+                    WHERE `totalForegroundMillis` > 86400000
+                       OR `totalForegroundMillis` < 0
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    DELETE FROM `usage_history`
+                    WHERE `lastEventTimestamp` > 0
+                      AND (
+                          `lastEventTimestamp` < `date`
+                          OR `lastEventTimestamp` >= `date` + 90000000
+                      )
                     """.trimIndent()
                 )
             }

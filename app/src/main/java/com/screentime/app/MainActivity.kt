@@ -59,7 +59,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.screentime.core.common.Constants
+import com.screentime.core.common.PrivateDnsSwitcher
 import com.screentime.core.common.SleepConfirmationNotifier
+import com.screentime.core.common.SleepRoutineScheduler
 import com.screentime.core.common.formatDateTime
 import com.screentime.core.common.isAnyVpnActive
 import com.screentime.core.common.isPrivateDnsStrict
@@ -191,6 +193,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             mainViewModel.refreshPermissions()
             ensureVpnRunning()
+            SleepRoutineScheduler.reschedule(this)
         }.onFailure { Log.e(TAG, "onResume", it) }
     }
 
@@ -203,8 +206,10 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE)
         if (!prefs.getBoolean("vpn_enabled", false)) return
         // DNS privado fixo + VPN local deixam o aparelho sem internet.
-        // Nesse caso nao religamos sozinhos: o usuario decide (e pode desligar).
-        if (isPrivateDnsStrict()) return
+        // Se o app pode alterar o DNS (WRITE_SECURE_SETTINGS), ele troca para
+        // Automatico ao ligar o filtro e restaura ao desligar. Sem a permissao,
+        // nao religamos sozinhos: o usuario decide (e pode desligar).
+        if (isPrivateDnsStrict() && !PrivateDnsSwitcher.canChange(this)) return
         // Outra VPN ativa (ex.: SocksLite) ou a nossa ja rodando: nao mexemos.
         if (isAnyVpnActive()) return
         // Permissao de VPN concedida? (prepare() == null significa sim)
@@ -315,12 +320,26 @@ fun AppNavHost(
                             selected = selected,
                             onClick = {
                                 if (!selected) {
-                                    navController.navigate(item.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
+                                    if (item.route == "home") {
+                                        // Inicio sempre volta para a Home limpa: nao
+                                        // salva nem restaura estado salvo da navegacao,
+                                        // evitando reabrir Ajustes (ou outra tela) ao
+                                        // tocar em Inicio.
+                                        navController.navigate(item.route) {
+                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                saveState = false
+                                            }
+                                            launchSingleTop = true
+                                            restoreState = false
                                         }
-                                        launchSingleTop = true
-                                        restoreState = true
+                                    } else {
+                                        navController.navigate(item.route) {
+                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                saveState = true
+                                            }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
                                     }
                                 }
                             },

@@ -80,6 +80,33 @@ object SleepRoutineSchedule {
         return Constants.SLEEP_WIND_DOWN_MINUTES + sleepDuration + wakeBlock < 1440
     }
 
+    /**
+     * Proximo inicio da janela (30 min antes de dormir) estritamente depois
+     * de [nowMillis]. Retorna null se a rotina estiver desligada ou invalida.
+     */
+    fun nextWindowStart(nowMillis: Long, config: SleepRoutineConfig): Long? {
+        if (!config.enabled) return null
+        if (!isValidConfig(
+                config.sleepTimeMinutes,
+                config.wakeTimeMinutes,
+                config.wakeBlockMinutes
+            )
+        ) return null
+        val lead = Constants.SLEEP_WIND_DOWN_MINUTES
+        val startMinute = (config.sleepTimeMinutes.mod(1440) - lead + 1440) % 1440
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, startMinute / 60)
+            set(Calendar.MINUTE, startMinute % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (cal.timeInMillis <= nowMillis) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
+
     /** Proximo horario de acordar depois de agora (hoje ou amanha). */
     fun nextWakeAt(nowMillis: Long, wakeTimeMinutes: Int): Long {
         val wake = wakeTimeMinutes.mod(1440)

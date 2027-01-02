@@ -74,6 +74,8 @@ class AppRepositoryImpl @Inject constructor(
     
     override fun getUsageHistoryForDate(date: Long): Flow<List<UsageHistory>> = appDao.getUsageHistoryForDate(date)
     
+    override fun getUsageHistorySince(startDate: Long): Flow<List<UsageHistory>> = appDao.getUsageSince(startDate)
+    
     override fun getUsageHistoryForApp(packageName: String, startDate: Long, endDate: Long): Flow<List<UsageHistory>> = appDao.getUsageHistoryForApp(packageName, startDate, endDate)
     
     override fun getTodayUsage(): Flow<List<UsageHistory>> =

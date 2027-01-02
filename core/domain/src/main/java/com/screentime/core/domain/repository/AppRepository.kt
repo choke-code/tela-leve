@@ -39,6 +39,7 @@ interface AppRepository {
     suspend fun upsertUsageHistories(histories: List<UsageHistory>)
     fun getUsageHistory(packageName: String, date: Long): Flow<UsageHistory?>
     fun getUsageHistoryForDate(date: Long): Flow<List<UsageHistory>>
+    fun getUsageHistorySince(startDate: Long): Flow<List<UsageHistory>>
     fun getUsageHistoryForApp(packageName: String, startDate: Long, endDate: Long): Flow<List<UsageHistory>>
     fun getTodayUsage(): Flow<List<UsageHistory>>
     fun getWeekUsage(): Flow<List<UsageHistory>>

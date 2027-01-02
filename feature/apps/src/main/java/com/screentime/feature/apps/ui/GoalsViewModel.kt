@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.screentime.core.common.formatDuration
 import com.screentime.core.common.getTodayStartMillis
+import com.screentime.core.common.startOfDay
 import com.screentime.core.data.AppLockManager
 import com.screentime.core.data.PinGuard
 import com.screentime.core.data.PinRequest
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Calendar
 import javax.inject.Inject
 
 /** Um app dentro da meta, com o limite diario e o uso de hoje. */
@@ -84,6 +86,24 @@ class GoalsViewModel @Inject constructor(
 
     val allApps: StateFlow<List<AppInfo>> = appRepository.getAllApps()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Apps ordenados pelo uso dos ultimos 7 dias (incluindo hoje):
+     * mais usados primeiro; empate ou sem uso em ordem alfabetica estavel.
+     */
+    val appsByUsage: StateFlow<List<AppInfo>> = combine(
+        appRepository.getAllApps(),
+        appRepository.getUsageHistorySince(getSevenDayWindowStartMillis())
+    ) { apps, usage ->
+        val usageByPackage = usage
+            .groupBy { it.packageName }
+            .mapValues { (_, entries) -> entries.sumOf { it.totalForegroundMillis } }
+        apps.sortedWith(
+            compareByDescending<AppInfo> { usageByPackage[it.packageName] ?: 0L }
+                .thenBy { it.label.lowercase() }
+                .thenBy { it.packageName }
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Pacotes que ja estao em alguma meta ativa (nao podem entrar em outra). */
     val activeGoalPackages: StateFlow<Set<String>> = appRepository.getAllGoals()
@@ -187,4 +207,11 @@ class GoalsViewModel @Inject constructor(
             .filter { it.packageName in packages }
             .associate { it.packageName to it.totalForegroundMillis }
     }
+
+    /** Inicio da janela de 7 dias: meia-noite de hoje menos 6 dias (hoje + 6 anteriores). */
+    private fun getSevenDayWindowStartMillis(): Long =
+        Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, -6)
+            startOfDay()
+        }.timeInMillis
 }

@@ -48,25 +48,38 @@ class UsageHistoryImporter @Inject constructor(
         val lastTodayImport = prefs.getLong(Constants.KEY_HISTORY_IMPORT_TODAY, 0L)
         if (lastTodayImport < todayStart || now - lastTodayImport >= TODAY_IMPORT_INTERVAL_MS) {
             val todayHistory = usageStatsWrapper.getUsageForDay(todayStart, now)
-            mergeToday(todayStart, todayHistory)
+            mergeToday(todayStart, todayHistory, now)
             prefs.edit().putLong(Constants.KEY_HISTORY_IMPORT_TODAY, now).apply()
         }
     }
 
     private suspend fun importPastDays(todayStart: Long) {
         val dayStarts = buildDayStarts(Constants.HISTORY_IMPORT_DAYS)
+        val dayEndByStart = dayStarts.zipWithNext().toMap()
         val pastDays = dayStarts.filter { it < todayStart }
         if (pastDays.isEmpty()) return
         val histories = usageStatsWrapper.getHistoricalUsage(pastDays, todayStart)
-            .filter { it.date < todayStart && it.totalForegroundMillis > 0 }
+            .filter { history ->
+                if (history.date >= todayStart) return@filter false
+                val dayEnd = dayEndByStart[history.date] ?: (history.date + DAY_MS)
+                val dayDuration = dayEnd - history.date
+                // Descarta dias vazios ou com total impossivel (maior que o dia).
+                history.totalForegroundMillis > 0L &&
+                    history.totalForegroundMillis <= dayDuration
+            }
         if (histories.isEmpty()) return
         database.withTransaction {
             database.appDao().upsertUsageHistories(histories)
         }
     }
 
-    private suspend fun mergeToday(todayStart: Long, imported: List<UsageHistory>) {
+    private suspend fun mergeToday(
+        todayStart: Long,
+        imported: List<UsageHistory>,
+        now: Long
+    ) {
         if (imported.isEmpty()) return
+        val elapsedToday = (now - todayStart).coerceIn(0L, DAY_MS)
         val importedByPackage = imported.associateBy { it.packageName }
         database.withTransaction {
             val dao = database.appDao()
@@ -76,15 +89,21 @@ class UsageHistoryImporter @Inject constructor(
             val packages = storedByPackage.keys + importedByPackage.keys
             for (pkg in packages) {
                 val stored = storedByPackage[pkg]
-                val fresh = importedByPackage[pkg]
+                val fresh = importedByPackage[pkg]?.takeIf { candidate ->
+                    // Nao aceita total vindo de bucket/replay acima do tempo decorrido.
+                    candidate.totalForegroundMillis > 0L &&
+                        candidate.totalForegroundMillis <= elapsedToday
+                }
                 val total = maxOf(
                     stored?.totalForegroundMillis ?: 0L,
                     fresh?.totalForegroundMillis ?: 0L
                 )
                 val launches = maxOf(stored?.launchCount ?: 0, fresh?.launchCount ?: 0)
+                val freshLastEvent = fresh?.lastEventTimestamp
+                    ?.takeIf { it in todayStart..now } ?: 0L
                 val lastEvent = maxOf(
                     stored?.lastEventTimestamp ?: 0L,
-                    fresh?.lastEventTimestamp ?: 0L
+                    freshLastEvent
                 )
                 if (stored != null &&
                     stored.totalForegroundMillis >= total &&
@@ -131,5 +150,6 @@ class UsageHistoryImporter @Inject constructor(
 
     companion object {
         private const val TODAY_IMPORT_INTERVAL_MS = 5 * 60_000L
+        private const val DAY_MS = 24L * 60 * 60 * 1000
     }
 }

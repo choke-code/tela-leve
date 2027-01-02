@@ -19,6 +19,7 @@ object Constants {
     const val KEY_WAKE_TIME_MINUTES = "wake_time_minutes"
     const val KEY_WAKE_BLOCK_MINUTES = "wake_block_minutes"
     const val KEY_SLEEP_BYPASS_WINDOW_START = "sleep_bypass_window_start"
+    const val KEY_SLEEP_LAST_NOTIFIED_WINDOW_START = "sleep_last_notified_window_start"
 
     /** Bloqueio comeca 30 min antes de dormir. */
     const val SLEEP_WIND_DOWN_MINUTES = 30

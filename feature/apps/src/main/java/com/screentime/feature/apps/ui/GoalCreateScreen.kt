@@ -101,7 +101,7 @@ fun GoalCreateScreen(
     viewModel: GoalsViewModel = hiltViewModel()
 ) {
     val pinLockEnabled by viewModel.pinLockEnabled.collectAsStateWithLifecycle()
-    val allApps by viewModel.allApps.collectAsStateWithLifecycle()
+    val appsByUsage by viewModel.appsByUsage.collectAsStateWithLifecycle()
     val activeGoalPackages by viewModel.activeGoalPackages.collectAsStateWithLifecycle()
 
     var durationDays by remember { mutableStateOf(Goal.RECOMMENDED_DURATION_DAYS) }
@@ -114,17 +114,15 @@ fun GoalCreateScreen(
         todayUsage = viewModel.currentTodayUsage(selected.toList())
     }
 
-    val visibleApps = remember(allApps, query) {
-        allApps
-            .filter {
-                query.isBlank() ||
-                    it.label.contains(query, ignoreCase = true) ||
-                    it.packageName.contains(query, ignoreCase = true)
-            }
-            .sortedBy { it.label.lowercase() }
+    val visibleApps = remember(appsByUsage, query) {
+        appsByUsage.filter {
+            query.isBlank() ||
+                it.label.contains(query, ignoreCase = true) ||
+                it.packageName.contains(query, ignoreCase = true)
+        }
     }
 
-    val labelsByPackage = remember(allApps) { allApps.associate { it.packageName to it.label } }
+    val labelsByPackage = remember(appsByUsage) { appsByUsage.associate { it.packageName to it.label } }
     val limitsValid = limitInputs.isNotEmpty() && limitInputs.values.all { it.millis > 0 }
     val colors = MaterialTheme.colorScheme
 
@@ -194,7 +192,7 @@ fun GoalCreateScreen(
             item {
                 SectionHeader(
                     title = "Apps da meta",
-                    subtitle = "Escolha um ou mais apps e defina o limite diário de cada um"
+                    subtitle = "Mais usados primeiro. Escolha um ou mais apps e defina o limite diário de cada um"
                 )
             }
             item {

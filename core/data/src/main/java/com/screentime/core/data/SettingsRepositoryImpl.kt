@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.screentime.core.common.Constants
+import com.screentime.core.common.SleepRoutineScheduler
 import com.screentime.core.common.SleepTracker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -201,25 +202,25 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setSleepRoutineEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.SLEEP_ROUTINE_ENABLED] = enabled }
-        mirrorSleepSettings(enabled = enabled)
+        syncSleepMirrorAndSchedule()
     }
 
     override suspend fun setSleepTimeMinutes(minutes: Int) {
         val value = normalizeTimeMinutes(minutes)
         dataStore.edit { it[Keys.SLEEP_TIME_MINUTES] = value }
-        mirrorSleepSettings(sleepTimeMinutes = value)
+        syncSleepMirrorAndSchedule()
     }
 
     override suspend fun setWakeTimeMinutes(minutes: Int) {
         val value = normalizeTimeMinutes(minutes)
         dataStore.edit { it[Keys.WAKE_TIME_MINUTES] = value }
-        mirrorSleepSettings(wakeTimeMinutes = value)
+        syncSleepMirrorAndSchedule()
     }
 
     override suspend fun setWakeBlockMinutes(minutes: Int) {
         val value = minutes.coerceIn(5, 60)
         dataStore.edit { it[Keys.WAKE_BLOCK_MINUTES] = value }
-        mirrorSleepSettings(wakeBlockMinutes = value)
+        syncSleepMirrorAndSchedule()
     }
 
     override suspend fun setSleepRoutine(
@@ -237,33 +238,35 @@ class SettingsRepositoryImpl @Inject constructor(
             prefs[Keys.WAKE_TIME_MINUTES] = wake
             prefs[Keys.WAKE_BLOCK_MINUTES] = wakeBlock
         }
-        mirrorSleepSettings(
-            enabled = enabled,
-            sleepTimeMinutes = sleep,
-            wakeTimeMinutes = wake,
-            wakeBlockMinutes = wakeBlock
-        )
+        syncSleepMirrorAndSchedule()
     }
 
     /**
      * O servico de bloqueio e o overlay leem SharedPreferences de forma direta
-     * (sem coroutine), entao espelhamos os horarios aqui. Qualquer mudanca
-     * tambem limpa o "desbloquear por hoje".
+     * (sem coroutine), entao espelhamos o estado completo da rotina aqui.
+     * Qualquer mudanca tambem limpa o "desbloquear por hoje" e reagenda (ou
+     * cancela) o aviso 30 min antes de dormir.
      */
-    private fun mirrorSleepSettings(
-        enabled: Boolean? = null,
-        sleepTimeMinutes: Int? = null,
-        wakeTimeMinutes: Int? = null,
-        wakeBlockMinutes: Int? = null
-    ) {
-        val editor = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+    private suspend fun syncSleepMirrorAndSchedule() {
+        val prefs = dataStore.data.first()
+        val enabled = prefs[Keys.SLEEP_ROUTINE_ENABLED] ?: false
+        val sleep = normalizeTimeMinutes(
+            prefs[Keys.SLEEP_TIME_MINUTES] ?: Constants.DEFAULT_SLEEP_TIME_MINUTES
+        )
+        val wake = normalizeTimeMinutes(
+            prefs[Keys.WAKE_TIME_MINUTES] ?: Constants.DEFAULT_WAKE_TIME_MINUTES
+        )
+        val wakeBlock = (prefs[Keys.WAKE_BLOCK_MINUTES] ?: Constants.DEFAULT_WAKE_BLOCK_MINUTES)
+            .coerceIn(5, 60)
+        context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(Constants.KEY_SLEEP_BYPASS_WINDOW_START)
-        if (enabled != null) editor.putBoolean(Constants.KEY_SLEEP_ROUTINE_ENABLED, enabled)
-        if (sleepTimeMinutes != null) editor.putInt(Constants.KEY_SLEEP_TIME_MINUTES, sleepTimeMinutes)
-        if (wakeTimeMinutes != null) editor.putInt(Constants.KEY_WAKE_TIME_MINUTES, wakeTimeMinutes)
-        if (wakeBlockMinutes != null) editor.putInt(Constants.KEY_WAKE_BLOCK_MINUTES, wakeBlockMinutes)
-        editor.apply()
+            .putBoolean(Constants.KEY_SLEEP_ROUTINE_ENABLED, enabled)
+            .putInt(Constants.KEY_SLEEP_TIME_MINUTES, sleep)
+            .putInt(Constants.KEY_WAKE_TIME_MINUTES, wake)
+            .putInt(Constants.KEY_WAKE_BLOCK_MINUTES, wakeBlock)
+            .apply()
+        runCatching { SleepRoutineScheduler.reschedule(context) }
     }
 
     private fun normalizeTimeMinutes(minutes: Int): Int =
@@ -318,29 +321,13 @@ class SettingsRepositoryImpl @Inject constructor(
             if (json.has("wake_time_minutes")) prefs[Keys.WAKE_TIME_MINUTES] = json.getInt("wake_time_minutes")
             if (json.has("wake_block_minutes")) prefs[Keys.WAKE_BLOCK_MINUTES] = json.getInt("wake_block_minutes")
         }
-        val prefs = dataStore.data.first()
-        mirrorSleepSettings(
-            enabled = prefs[Keys.SLEEP_ROUTINE_ENABLED] ?: false,
-            sleepTimeMinutes = normalizeTimeMinutes(
-                prefs[Keys.SLEEP_TIME_MINUTES] ?: Constants.DEFAULT_SLEEP_TIME_MINUTES
-            ),
-            wakeTimeMinutes = normalizeTimeMinutes(
-                prefs[Keys.WAKE_TIME_MINUTES] ?: Constants.DEFAULT_WAKE_TIME_MINUTES
-            ),
-            wakeBlockMinutes = (prefs[Keys.WAKE_BLOCK_MINUTES] ?: Constants.DEFAULT_WAKE_BLOCK_MINUTES)
-                .coerceIn(5, 60)
-        )
+        syncSleepMirrorAndSchedule()
         true
     }.getOrDefault(false)
 
     override suspend fun clearAllData(): Boolean = runCatching {
         dataStore.edit { it.clear() }
-        mirrorSleepSettings(
-            enabled = false,
-            sleepTimeMinutes = Constants.DEFAULT_SLEEP_TIME_MINUTES,
-            wakeTimeMinutes = Constants.DEFAULT_WAKE_TIME_MINUTES,
-            wakeBlockMinutes = Constants.DEFAULT_WAKE_BLOCK_MINUTES
-        )
+        syncSleepMirrorAndSchedule()
         runCatching { SleepTracker.clearAll(context) }
         true
     }.getOrDefault(false)

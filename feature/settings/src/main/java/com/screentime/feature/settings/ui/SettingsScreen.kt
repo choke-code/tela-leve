@@ -72,7 +72,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.screentime.core.common.Constants
 import com.screentime.core.common.SelfBatteryUsage
-import com.screentime.core.common.SleepRoutineSchedule
 import com.screentime.core.common.formatTimeOfDayMinutes
 import com.screentime.core.ui.component.GroupDivider
 import com.screentime.core.ui.component.LeveHeader
@@ -117,6 +116,8 @@ fun SettingsScreen(
     val sleepTimeMinutes by viewModel.sleepTimeMinutes.collectAsStateWithLifecycle()
     val wakeTimeMinutes by viewModel.wakeTimeMinutes.collectAsStateWithLifecycle()
     val wakeBlockMinutes by viewModel.wakeBlockMinutes.collectAsStateWithLifecycle()
+    val sleepError by viewModel.sleepError.collectAsStateWithLifecycle()
+    val sleepMessage by viewModel.sleepMessage.collectAsStateWithLifecycle()
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -126,7 +127,6 @@ fun SettingsScreen(
     var showSleepTimeDialog by remember { mutableStateOf(false) }
     var showWakeTimeDialog by remember { mutableStateOf(false) }
     var showWakeBlockDialog by remember { mutableStateOf(false) }
-    var sleepError by remember { mutableStateOf<String?>(null) }
 
     val colors = MaterialTheme.colorScheme
     val pendingCount = listOf(
@@ -291,7 +291,6 @@ fun SettingsScreen(
                         icon = Icons.Filled.Bedtime,
                         checked = sleepRoutineEnabled,
                         onCheckedChange = { enabled ->
-                            sleepError = null
                             viewModel.setSleepRoutineEnabled(enabled)
                         }
                     )
@@ -330,12 +329,22 @@ fun SettingsScreen(
                     )
                 }
             }
-            if (sleepError != null) {
+            sleepError?.let { message ->
                 item {
                     Text(
-                        text = sleepError.orEmpty(),
+                        text = message,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.error,
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp)
+                    )
+                }
+            }
+            sleepMessage?.let { message ->
+                item {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.primary,
                         modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp)
                     )
                 }
@@ -673,12 +682,7 @@ fun SettingsScreen(
             onDismiss = { showSleepTimeDialog = false },
             onConfirm = { minutes ->
                 showSleepTimeDialog = false
-                if (!SleepRoutineSchedule.isValidConfig(minutes, wakeTimeMinutes, wakeBlockMinutes)) {
-                    sleepError = "Escolha horários de dormir e acordar que deixem uma noite de descanso válida."
-                } else {
-                    sleepError = null
-                    viewModel.setSleepTimeMinutes(minutes)
-                }
+                viewModel.setSleepTimeMinutes(minutes)
             }
         )
     }
@@ -690,12 +694,7 @@ fun SettingsScreen(
             onDismiss = { showWakeTimeDialog = false },
             onConfirm = { minutes ->
                 showWakeTimeDialog = false
-                if (!SleepRoutineSchedule.isValidConfig(sleepTimeMinutes, minutes, wakeBlockMinutes)) {
-                    sleepError = "Escolha horários de dormir e acordar que deixem uma noite de descanso válida."
-                } else {
-                    sleepError = null
-                    viewModel.setWakeTimeMinutes(minutes)
-                }
+                viewModel.setWakeTimeMinutes(minutes)
             }
         )
     }

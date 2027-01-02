@@ -86,6 +86,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.screentime.core.common.PrivateDnsSwitcher
 import com.screentime.core.common.isAnyVpnActive
 import com.screentime.core.common.isPrivateDnsStrict
 import com.screentime.core.common.openPrivateDnsSettings
@@ -130,10 +131,12 @@ fun SitesScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var privateDnsStrict by remember { mutableStateOf(context.isPrivateDnsStrict()) }
+    var canAdjustPrivateDns by remember { mutableStateOf(PrivateDnsSwitcher.canChange(context)) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 privateDnsStrict = context.isPrivateDnsStrict()
+                canAdjustPrivateDns = PrivateDnsSwitcher.canChange(context)
                 otherVpnActive = context.isAnyVpnActive() && !DnsVpnService.isVpnActive()
             }
         }
@@ -222,15 +225,16 @@ fun SitesScreen(
     /**
      * Com DNS privado fixo, o Android tenta falar com o servidor DoT dele por
      * dentro da rede da VPN e a resolucao pode parar por completo (aparece
-     * "nao foi possivel acessar o servidor DNS privado"). Por isso avisamos
-     * antes de ligar em vez de deixar o aparelho sem internet.
+     * "nao foi possivel acessar o servidor DNS privado"). Se o app tem
+     * WRITE_SECURE_SETTINGS, o servico troca o DNS para Automatico ao ligar o
+     * filtro e restaura ao desligar; sem a permissao, avisamos antes.
      */
     fun requestVpn() {
         if (otherVpnActive || (context.isAnyVpnActive() && !DnsVpnService.isVpnActive())) {
             showOtherVpnDialog = true
             return
         }
-        if (privateDnsStrict) {
+        if (privateDnsStrict && !canAdjustPrivateDns) {
             showDnsConflict = true
             return
         }
@@ -355,7 +359,11 @@ fun SitesScreen(
                         )
                     }
 
-                    if (privateDnsStrict && vpnActive) {
+                    // Quando o app pode alterar o DNS privado, ele e ajustado
+                    // automaticamente enquanto o filtro estiver ligado, entao
+                    // nao mostramos os avisos de conflito. Sem a permissao, os
+                    // avisos manuais continuam iguais.
+                    if (privateDnsStrict && !canAdjustPrivateDns && vpnActive) {
                         NoticeCard(
                             icon = Icons.Filled.Dns,
                             title = "Conflito com o DNS privado",
@@ -368,7 +376,7 @@ fun SitesScreen(
                                 }
                             }
                         )
-                    } else if (privateDnsStrict) {
+                    } else if (privateDnsStrict && !canAdjustPrivateDns) {
                         NoticeCard(
                             icon = Icons.Filled.Dns,
                             title = "DNS privado ativo",

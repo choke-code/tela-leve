@@ -6,7 +6,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
@@ -205,21 +204,28 @@ object SleepTracker {
         }
     }
 
+    /**
+     * Horario previsto de acordar para uma contagem iniciada agora, seguindo
+     * a mesma regra de [startManual] (se o proximo horario estiver a mais de
+     * 16h, usa 8h a partir de agora).
+     */
+    fun predictWakeAt(context: Context, now: Long = System.currentTimeMillis()): Long {
+        val config = SleepRoutineConfig.fromPreferences(prefs(context))
+        val nextWakeAt = SleepRoutineSchedule.nextWakeAt(now, config.wakeTimeMinutes)
+        return if (nextWakeAt - now > 16L * 60 * 60 * 1000) {
+            now + 8L * 60 * 60 * 1000
+        } else {
+            nextWakeAt
+        }
+    }
+
     /** Inicia a contagem pelo botao "Estou dormindo". */
     fun startManual(context: Context, now: Long = System.currentTimeMillis()): Boolean =
         synchronized(lock) {
             val prefs = prefs(context)
             val sessions = loadAndFinalize(prefs, now).toMutableList()
             if (sessions.any { it.isActive }) return@synchronized false
-            val config = SleepRoutineConfig.fromPreferences(prefs)
-            val nextWakeAt = SleepRoutineSchedule.nextWakeAt(now, config.wakeTimeMinutes)
-            // Se o proximo "acordar" esta muito longe (ex.: tocou em Estou
-            // dormindo de manha), conta 8h em vez de quase 24h.
-            val targetWakeAt = if (nextWakeAt - now > 16L * 60 * 60 * 1000) {
-                now + 8L * 60 * 60 * 1000
-            } else {
-                nextWakeAt
-            }
+            val targetWakeAt = predictWakeAt(context, now)
             if (sessions.any { it.nightKey == targetWakeAt }) return@synchronized false
             val session = SleepSession(
                 nightKey = targetWakeAt,
@@ -234,6 +240,7 @@ object SleepTracker {
             sessions.add(0, session)
             saveSessions(prefs, sessions)
             runCatching { SleepConfirmationNotifier.cancel(context) }
+            runCatching { SleepRoutineNotifier.cancelNotification(context) }
             true
         }
 
@@ -448,10 +455,7 @@ object SleepConfirmationNotifier {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!manager.areNotificationsEnabled()) return false
         ensureChannel(context)
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?: return false
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        launch.putExtra(EXTRA_OPEN_SLEEP, true)
+        val launch = createOpenSleepIntent(context)
         val pendingIntent = PendingIntent.getActivity(
             context,
             0,

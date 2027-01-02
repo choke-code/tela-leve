@@ -102,6 +102,9 @@ interface AppDao {
     
     @Query("SELECT * FROM usage_history WHERE date BETWEEN :weekStart AND :weekEnd ORDER BY date DESC, totalForegroundMillis DESC")
     fun getWeekUsage(weekStart: Long, weekEnd: Long): Flow<List<UsageHistory>>
+
+    @Query("SELECT * FROM usage_history WHERE date >= :startDate ORDER BY date DESC, totalForegroundMillis DESC")
+    fun getUsageSince(startDate: Long): Flow<List<UsageHistory>>
     
     @Query("SELECT * FROM usage_history WHERE date BETWEEN :monthStart AND :monthEnd ORDER BY date DESC, totalForegroundMillis DESC")
     fun getMonthUsage(monthStart: Long, monthEnd: Long): Flow<List<UsageHistory>>

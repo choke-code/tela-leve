@@ -4,9 +4,14 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.screentime.core.common.Constants
+import com.screentime.core.common.SleepRoutineSchedule
 import com.screentime.core.common.SleepTracker
 import com.screentime.core.common.SleepTrackerSnapshot
 import com.screentime.core.common.formatTimeOfDay
+import com.screentime.core.common.formatTimeOfDayMinutes
+import com.screentime.core.data.AppLockManager
+import com.screentime.core.data.PinGuard
+import com.screentime.core.data.PinRequest
 import com.screentime.core.data.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -20,6 +25,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+data class WakeSaveFeedback(
+    val text: String,
+    val isError: Boolean
+)
+
 data class SleepUiState(
     val routineEnabled: Boolean = false,
     val sleepTimeMinutes: Int = Constants.DEFAULT_SLEEP_TIME_MINUTES,
@@ -27,14 +37,23 @@ data class SleepUiState(
     val wakeBlockMinutes: Int = Constants.DEFAULT_WAKE_BLOCK_MINUTES,
     val snapshot: SleepTrackerSnapshot = SleepTrackerSnapshot.EMPTY,
     val message: String? = null,
+    val wakeSaveFeedback: WakeSaveFeedback? = null,
     val now: Long = System.currentTimeMillis()
 )
 
 @HiltViewModel
 class SleepViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val appLockManager: AppLockManager
 ) : ViewModel() {
+
+    private val pinGuard = PinGuard(appLockManager)
+    val pinRequest: StateFlow<PinRequest?> = pinGuard.request
+
+    suspend fun submitPin(pin: String): Boolean = pinGuard.verifyPin(pin)
+    suspend fun submitDeviceCredential() = pinGuard.confirmWithDeviceCredential()
+    fun cancelPinRequest() = pinGuard.cancel()
 
     private data class SleepConfig(
         val enabled: Boolean,
@@ -53,15 +72,18 @@ class SleepViewModel @Inject constructor(
     )
     private val snapshot = MutableStateFlow(SleepTrackerSnapshot.EMPTY)
     private val message = MutableStateFlow<String?>(null)
+    private val wakeSaveFeedback = MutableStateFlow<WakeSaveFeedback?>(null)
     private val nowFlow = MutableStateFlow(System.currentTimeMillis())
     private var messageJob: Job? = null
+    private var wakeFeedbackJob: Job? = null
 
     val uiState: StateFlow<SleepUiState> = combine(
         config,
         snapshot,
         message,
+        wakeSaveFeedback,
         nowFlow
-    ) { cfg, snap, msg, now ->
+    ) { cfg, snap, msg, feedback, now ->
         SleepUiState(
             routineEnabled = cfg.enabled,
             sleepTimeMinutes = cfg.sleepTimeMinutes,
@@ -69,6 +91,7 @@ class SleepViewModel @Inject constructor(
             wakeBlockMinutes = cfg.wakeBlockMinutes,
             snapshot = snap,
             message = msg,
+            wakeSaveFeedback = feedback,
             now = now
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SleepUiState())
@@ -109,6 +132,62 @@ class SleepViewModel @Inject constructor(
     fun clearMessage() {
         messageJob?.cancel()
         message.value = null
+    }
+
+    private fun showWakeFeedback(text: String, isError: Boolean) {
+        wakeFeedbackJob?.cancel()
+        wakeSaveFeedback.value = WakeSaveFeedback(text, isError)
+        wakeFeedbackJob = viewModelScope.launch {
+            delay(8_000)
+            if (wakeSaveFeedback.value?.text == text) wakeSaveFeedback.value = null
+        }
+    }
+
+    /**
+     * Persiste o horario de acordar escolhido na calculadora, validando a
+     * rotina atual e pedindo PIN/senha do celular quando a protecao esta ativa.
+     */
+    fun saveWakeTime(minutes: Int) {
+        val normalized = ((minutes % 1440) + 1440) % 1440
+        val cfg = config.value
+        if (!SleepRoutineSchedule.isValidConfig(
+                cfg.sleepTimeMinutes,
+                normalized,
+                cfg.wakeBlockMinutes
+            )
+        ) {
+            showWakeFeedback(
+                "Escolha um horário de acordar que deixe uma noite de descanso válida.",
+                isError = true
+            )
+            return
+        }
+        wakeFeedbackJob?.cancel()
+        wakeSaveFeedback.value = null
+        viewModelScope.launch {
+            pinGuard.runOrRequest(
+                title = "Alterar horário de acordar",
+                message = "Confirme para mudar o horário de acordar para " +
+                    "${formatTimeOfDayMinutes(normalized)}."
+            ) {
+                viewModelScope.launch {
+                    val saved = runCatching {
+                        settingsRepository.setWakeTimeMinutes(normalized)
+                    }.isSuccess
+                    if (saved) {
+                        showWakeFeedback(
+                            "Horário de acordar salvo: ${formatTimeOfDayMinutes(normalized)}",
+                            isError = false
+                        )
+                    } else {
+                        showWakeFeedback(
+                            "Não foi possível salvar o horário de acordar.",
+                            isError = true
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun startSleeping() {

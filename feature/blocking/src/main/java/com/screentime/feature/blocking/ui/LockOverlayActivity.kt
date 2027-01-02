@@ -38,12 +38,14 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
@@ -422,6 +424,7 @@ private fun SleepLockOverlayContent(
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showButtons by remember { mutableStateOf(false) }
+    var showStartConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var sleepRefresh by remember { mutableStateOf(0) }
     val activeSession = remember(now, sleepRefresh) {
@@ -586,13 +589,7 @@ private fun SleepLockOverlayContent(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (phase != SleepPhase.MORNING && activeSession == null) {
                         Button(
-                            onClick = {
-                                val started = SleepTracker.startManual(
-                                    context,
-                                    System.currentTimeMillis()
-                                )
-                                if (started) sleepRefresh++
-                            },
+                            onClick = { showStartConfirm = true },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(56.dp),
@@ -682,6 +679,64 @@ private fun SleepLockOverlayContent(
                 }
             }
         }
+    }
+
+    if (showStartConfirm) {
+        val plannedWakeLabel = SleepTracker.predictWakeAt(context, now).formatTimeOfDay()
+        AlertDialog(
+            onDismissRequest = { showStartConfirm = false },
+            containerColor = InkLift,
+            titleContentColor = SoftWhite,
+            textContentColor = SoftWhite.copy(alpha = 0.78f),
+            shape = MaterialTheme.shapes.extraLarge,
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Bedtime,
+                    contentDescription = null,
+                    tint = Halo,
+                    modifier = Modifier.size(30.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Estou dormindo?",
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = SoftWhite
+                )
+            },
+            text = {
+                Text(
+                    text = "Iniciar a contagem de sono agora? O despertador está previsto para " +
+                        plannedWakeLabel + ".",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SoftWhite.copy(alpha = 0.78f)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showStartConfirm = false
+                        val started = SleepTracker.startManual(
+                            context,
+                            System.currentTimeMillis()
+                        )
+                        if (started) sleepRefresh++
+                    },
+                    shape = MaterialShapes.Pill.toShape(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Halo,
+                        contentColor = Ink
+                    )
+                ) { Text("Sim, estou dormindo") }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showStartConfirm = false },
+                    shape = MaterialShapes.Pill.toShape(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftWhite)
+                ) { Text("Ainda não") }
+            }
+        )
     }
 }
 

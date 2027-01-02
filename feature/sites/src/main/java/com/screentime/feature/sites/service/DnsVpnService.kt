@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.screentime.core.common.Constants
+import com.screentime.core.common.PrivateDnsSwitcher
 import com.screentime.core.common.isAnyVpnActive
 import com.screentime.core.database.AppDatabase
 import com.screentime.core.domain.model.SiteAccessAttempt
@@ -235,6 +236,12 @@ class DnsVpnService : VpnService() {
             lastError.value = null
             vpnStatus.value = true
             prefs().edit().putBoolean(PREFS_VPN_ENABLED, true).apply()
+            // VPN estabelecida: oculta o icone de chave da barra de status.
+            // Sem WRITE_SECURE_SETTINGS apenas ignora, sem afetar o tunel.
+            VpnIndicatorHider.hide(this)
+            // Com DNS privado fixo (hostname), troca para Automatico enquanto o
+            // filtro estiver ligado; restaurado em stopVpn(). Sem permissao, ignora.
+            PrivateDnsSwitcher.switchToAutomatic(this)
 
             readerJob = scope.launch { readLoop(pfd) }
             scope.launch { rebuildTrie() }
@@ -270,6 +277,10 @@ class DnsVpnService : VpnService() {
         readerJob = null
         runCatching { tun?.close() }
         tun = null
+        // Restaura o icone apenas se foi este app que o ocultou (no-op caso contrario).
+        VpnIndicatorHider.restore(this)
+        // Restaura o DNS privado original se foi este app que o alterou (no-op caso contrario).
+        PrivateDnsSwitcher.restoreIfChanged(this)
     }
 
     private suspend fun readLoop(pfd: ParcelFileDescriptor) {

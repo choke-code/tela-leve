@@ -86,10 +86,17 @@ class StatisticsViewModel @Inject constructor(
             val endDate = System.currentTimeMillis()
 
             val topAppsFlow = appRepository.getTopApps(10, startDate, endDate)
-            val usageFlow = when (range) {
+            val rawUsageFlow = when (range) {
                 TimeRange.TODAY -> appRepository.getTodayUsage()
                 TimeRange.WEEK -> appRepository.getWeekUsage()
                 TimeRange.MONTH -> appRepository.getMonthUsage()
+            }
+            // Totais e graficos consideram so apps listados no app (mesma base
+            // da Home). Launcher, System UI e servicos de sistema ficam de fora
+            // para nao inflar o tempo de tela com a tela inicial.
+            val usageFlow = combine(appRepository.getAllApps(), rawUsageFlow) { apps, usage ->
+                val installed = apps.mapTo(HashSet()) { it.packageName }
+                usage.filter { it.packageName in installed }
             }
             val attemptsFlow = siteRepository.getAllAttempts(startDate, endDate)
             val blockedAttemptsFlow = siteRepository.getBlockedAttempts(startDate, endDate)

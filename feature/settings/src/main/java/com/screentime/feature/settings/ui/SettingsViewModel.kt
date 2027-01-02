@@ -14,6 +14,7 @@ import com.screentime.core.common.Constants
 import com.screentime.core.common.SelfBatteryUsage
 import com.screentime.core.common.SleepRoutineSchedule
 import com.screentime.core.common.canDrawOverlays
+import com.screentime.core.common.formatTimeOfDayMinutes
 import com.screentime.core.common.isBatteryOptimizationIgnored
 import com.screentime.core.common.isMonitorAccessibilityEnabled
 import com.screentime.core.common.isUsageStatsPermissionGranted
@@ -104,6 +105,13 @@ class SettingsViewModel @Inject constructor(
 
     private val _wakeBlockMinutes = MutableStateFlow(Constants.DEFAULT_WAKE_BLOCK_MINUTES)
     val wakeBlockMinutes: StateFlow<Int> = _wakeBlockMinutes
+
+    /** Erro/sucesso da rotina de sono exibidos junto da secao, nao no fim da lista. */
+    private val _sleepError = MutableStateFlow<String?>(null)
+    val sleepError: StateFlow<String?> = _sleepError
+
+    private val _sleepMessage = MutableStateFlow<String?>(null)
+    val sleepMessage: StateFlow<String?> = _sleepMessage
     
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
@@ -245,6 +253,21 @@ class SettingsViewModel @Inject constructor(
             "Escolha horários de dormir e acordar que deixem uma noite de descanso válida."
         } else null
 
+    private fun setSleepError(message: String) {
+        _sleepError.value = message
+        _sleepMessage.value = null
+    }
+
+    private fun setSleepSuccess(message: String) {
+        _sleepError.value = null
+        _sleepMessage.value = message
+    }
+
+    fun clearSleepMessages() {
+        _sleepError.value = null
+        _sleepMessage.value = null
+    }
+
     fun setSleepRoutineEnabled(enabled: Boolean) {
         if (enabled) {
             val error = sleepTimesError(
@@ -253,13 +276,14 @@ class SettingsViewModel @Inject constructor(
                 _wakeBlockMinutes.value
             )
             if (error != null) {
-                _exportImportError.value = error
-                _exportImportSuccess.value = null
+                setSleepError(error)
                 return
             }
+            _sleepError.value = null
             viewModelScope.launch {
-                settingsRepository.setSleepRoutineEnabled(true)
-                _exportImportSuccess.value = "Rotina de sono ativada."
+                runCatching { settingsRepository.setSleepRoutineEnabled(true) }
+                    .onSuccess { setSleepSuccess("Rotina de sono ativada.") }
+                    .onFailure { setSleepError("Não foi possível ativar a rotina de sono.") }
             }
         } else {
             viewModelScope.launch {
@@ -268,8 +292,9 @@ class SettingsViewModel @Inject constructor(
                     message = "Confirme para desligar o bloqueio antes de dormir e ao acordar."
                 ) {
                     viewModelScope.launch {
-                        settingsRepository.setSleepRoutineEnabled(false)
-                        _exportImportSuccess.value = "Rotina de sono desativada."
+                        runCatching { settingsRepository.setSleepRoutineEnabled(false) }
+                            .onSuccess { setSleepSuccess("Rotina de sono desativada.") }
+                            .onFailure { setSleepError("Não foi possível desativar a rotina de sono.") }
                     }
                 }
             }
@@ -279,16 +304,24 @@ class SettingsViewModel @Inject constructor(
     fun setSleepTimeMinutes(minutes: Int) {
         val error = sleepTimesError(minutes, _wakeTimeMinutes.value, _wakeBlockMinutes.value)
         if (error != null) {
-            _exportImportError.value = error
-            _exportImportSuccess.value = null
+            setSleepError(error)
             return
         }
+        _sleepError.value = null
         viewModelScope.launch {
             pinGuard.runOrRequest(
                 title = "Alterar horário de dormir",
                 message = "Confirme para mudar o horário em que o celular começa a desacelerar."
             ) {
-                viewModelScope.launch { settingsRepository.setSleepTimeMinutes(minutes) }
+                viewModelScope.launch {
+                    runCatching { settingsRepository.setSleepTimeMinutes(minutes) }
+                        .onSuccess {
+                            setSleepSuccess(
+                                "Horário de dormir salvo: ${formatTimeOfDayMinutes(minutes)}."
+                            )
+                        }
+                        .onFailure { setSleepError("Não foi possível salvar o horário de dormir.") }
+                }
             }
         }
     }
@@ -296,16 +329,24 @@ class SettingsViewModel @Inject constructor(
     fun setWakeTimeMinutes(minutes: Int) {
         val error = sleepTimesError(_sleepTimeMinutes.value, minutes, _wakeBlockMinutes.value)
         if (error != null) {
-            _exportImportError.value = error
-            _exportImportSuccess.value = null
+            setSleepError(error)
             return
         }
+        _sleepError.value = null
         viewModelScope.launch {
             pinGuard.runOrRequest(
                 title = "Alterar horário de acordar",
                 message = "Confirme para mudar o horário em que o celular sugere tomar sol."
             ) {
-                viewModelScope.launch { settingsRepository.setWakeTimeMinutes(minutes) }
+                viewModelScope.launch {
+                    runCatching { settingsRepository.setWakeTimeMinutes(minutes) }
+                        .onSuccess {
+                            setSleepSuccess(
+                                "Horário de acordar salvo: ${formatTimeOfDayMinutes(minutes)}."
+                            )
+                        }
+                        .onFailure { setSleepError("Não foi possível salvar o horário de acordar.") }
+                }
             }
         }
     }
@@ -313,16 +354,20 @@ class SettingsViewModel @Inject constructor(
     fun setWakeBlockMinutes(minutes: Int) {
         val error = sleepTimesError(_sleepTimeMinutes.value, _wakeTimeMinutes.value, minutes)
         if (error != null) {
-            _exportImportError.value = error
-            _exportImportSuccess.value = null
+            setSleepError(error)
             return
         }
+        _sleepError.value = null
         viewModelScope.launch {
             pinGuard.runOrRequest(
                 title = "Alterar tempo de sol",
                 message = "Confirme para mudar por quanto tempo o celular fica bloqueado depois de acordar."
             ) {
-                viewModelScope.launch { settingsRepository.setWakeBlockMinutes(minutes) }
+                viewModelScope.launch {
+                    runCatching { settingsRepository.setWakeBlockMinutes(minutes) }
+                        .onSuccess { setSleepSuccess("Tempo de sol salvo: $minutes min.") }
+                        .onFailure { setSleepError("Não foi possível salvar o tempo de sol.") }
+                }
             }
         }
     }

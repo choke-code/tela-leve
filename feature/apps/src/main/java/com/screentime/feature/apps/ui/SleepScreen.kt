@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,16 +48,15 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,9 +65,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.screentime.core.common.SleepSession
+import com.screentime.core.common.SleepTracker
 import com.screentime.core.common.formatDuration
 import com.screentime.core.common.formatTimeOfDay
 import com.screentime.core.common.formatTimeOfDayMinutes
+import com.screentime.core.ui.component.PinGuardHost
 import com.screentime.core.ui.component.SectionHeader
 import com.screentime.core.ui.component.StatusPill
 import com.screentime.core.ui.component.TimeOfDayPickerDialog
@@ -85,15 +87,13 @@ fun SleepScreen(
     viewModel: SleepViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
 
-    var calcWakeMinutes by rememberSaveable { mutableIntStateOf(state.wakeTimeMinutes) }
-    var calcWakeCustom by rememberSaveable { mutableStateOf(false) }
     var showWakePicker by remember { mutableStateOf(false) }
+    var showStartConfirm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.wakeTimeMinutes) {
-        if (!calcWakeCustom) calcWakeMinutes = state.wakeTimeMinutes
-    }
     LaunchedEffect(Unit) {
         viewModel.refresh()
         while (true) {
@@ -105,12 +105,11 @@ fun SleepScreen(
     if (showWakePicker) {
         TimeOfDayPickerDialog(
             title = "Hora de acordar",
-            initialMinutes = calcWakeMinutes,
+            initialMinutes = state.wakeTimeMinutes,
             onDismiss = { showWakePicker = false },
             onConfirm = { minutes ->
-                calcWakeMinutes = minutes
-                calcWakeCustom = true
                 showWakePicker = false
+                viewModel.saveWakeTime(minutes)
             }
         )
     }
@@ -159,7 +158,7 @@ fun SleepScreen(
                     active = state.snapshot.active,
                     routineEnabled = state.routineEnabled,
                     now = state.now,
-                    onStartSleeping = { viewModel.startSleeping() },
+                    onStartSleeping = { showStartConfirm = true },
                     onEndSleeping = { viewModel.endSleeping() },
                     onRestartSleeping = { viewModel.restartSleeping() }
                 )
@@ -174,7 +173,8 @@ fun SleepScreen(
 
             item {
                 SleepCalculatorCard(
-                    wakeMinutes = calcWakeMinutes,
+                    wakeMinutes = state.wakeTimeMinutes,
+                    feedback = state.wakeSaveFeedback,
                     onChangeWake = { showWakePicker = true }
                 )
             }
@@ -229,6 +229,64 @@ fun SleepScreen(
             }
         }
     }
+
+    if (showStartConfirm) {
+        val plannedWakeAt = remember(state.now, state.wakeTimeMinutes) {
+            SleepTracker.predictWakeAt(context, state.now)
+        }
+        AlertDialog(
+            onDismissRequest = { showStartConfirm = false },
+            shape = MaterialTheme.shapes.extraLarge,
+            icon = {
+                TonalIcon(
+                    icon = Icons.Filled.Bedtime,
+                    tint = colors.primary,
+                    size = 44.dp
+                )
+            },
+            title = {
+                Text(
+                    text = "Estou dormindo?",
+                    style = MaterialTheme.typography.titleLargeEmphasized
+                )
+            },
+            text = {
+                Text(
+                    text = "Iniciar a contagem de sono agora? O despertador está previsto para " +
+                        "${wakeTimeLabel(plannedWakeAt)}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showStartConfirm = false
+                        viewModel.startSleeping()
+                    },
+                    shape = MaterialShapes.Pill.toShape()
+                ) {
+                    Text("Sim, estou dormindo")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showStartConfirm = false },
+                    shape = MaterialShapes.Pill.toShape()
+                ) {
+                    Text("Ainda não")
+                }
+            }
+        )
+    }
+
+    PinGuardHost(
+        title = pinRequest?.title,
+        message = pinRequest?.message,
+        onSubmitPin = { pin -> viewModel.submitPin(pin) },
+        onDeviceCredentialConfirmed = { viewModel.submitDeviceCredential() },
+        onCancel = { viewModel.cancelPinRequest() }
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -544,6 +602,7 @@ private fun SleepStat(
 @Composable
 private fun SleepCalculatorCard(
     wakeMinutes: Int,
+    feedback: WakeSaveFeedback?,
     onChangeWake: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -615,6 +674,14 @@ private fun SleepCalculatorCard(
                         color = colors.primary
                     )
                 }
+            }
+
+            feedback?.let {
+                Text(
+                    text = it.text,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (it.isError) colors.error else colors.primary
+                )
             }
 
             Row(
